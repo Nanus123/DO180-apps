@@ -1,0 +1,48 @@
+{
+  "listings": [
+    {
+      "source_id": "HG-100234",
+      "offer_type": "rent",
+      "title": "Sonnige 3.5-Zimmer-Wohnung mit Seesicht",
+      "description": "Grosszügige Wohnung mit Balkon und traumhafter Seesicht. Lift, eigener Waschturm, Tiefgaragenplatz verfügbar.",
+      "price": 2890,
+      "rooms": 3.5,
+      "area_m2": 88,
+      "floor": 3,
+      "year_built": 2004,
+      "street": "Seestrasse 41",
+      "zip": "8800",
+      "city": "Thalwil",
+      "canton": "ZH",
+      "lat": 47.2961,
+      "lon": 8.5672,
+      "attributes": ["balcony", "lift"],
+      "url": "https://www.example.com/inserat/HG-100234",
+      "published_at": "2026-11-28T09:00:00+00:00"
+    },
+    {
+      "source_id": "HG-100988",
+      "offer_type": "buy",
+      "title": "4.5-Zimmer-Eigentumswohnung im Neubau",
+      "description": "Erstbezug, Minergie, Gartensitzplatz, Geschirrspüler.",
+      "price": 1180000,
+      "rooms": 4.5,
+      "area_m2": 118,
+      "street": "Lindenweg 3",
+      "zip": "6003",
+      "city": "Luzern"
+    },
+    {
+      "source_id": "HG-101502",
+      "offer_type": "rent",
+      "title": "Tauschwohnung 2.5 Zimmer",
+      "description": "Wir tauschen unsere günstige Wohnung gegen eine 4-Zimmer-Wohnung. Wohnungstausch nur in Bern.",
+      "price": 1150,
+      "rooms": 2.5,
+      "area_m2": 58,
+      "zip": "3011",
+      "city": "Bern",
+      "is_swap": true
+    }
+  ]
+}

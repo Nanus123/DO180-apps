@@ -1,0 +1,22 @@
+FROM registry.access.redhat.com/ubi9/python-312:latest
+
+WORKDIR /opt/app-root/src
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app ./app
+COPY static ./static
+COPY examples ./examples
+
+# OpenShift runs containers with an arbitrary UID in group 0: make the data dir group-writable.
+USER 0
+RUN mkdir -p /opt/app-root/src/data && chgrp -R 0 /opt/app-root/src/data && chmod -R g=u /opt/app-root/src/data
+USER 1001
+
+ENV DATABASE_PATH=/opt/app-root/src/data/listings.db \
+    MODEL_DIR=/opt/app-root/src/data/models \
+    SOURCES=demo
+
+EXPOSE 8080
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8080"]

@@ -1,0 +1,111 @@
+"""Flatfox adapter, using Flatfox's public listing API.
+
+Flatfox publishes its active listings at /api/v1/public-listing/ (paginated,
+JSON). Field names below follow that API; parsing is defensive because the
+payload is not formally versioned. Respect Flatfox's terms of use and keep the
+request rate low (REQUEST_DELAY_S).
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Iterator
+
+import httpx
+
+from .base import RawListing, SourceAdapter
+
+log = logging.getLogger(__name__)
+
+BASE_URL = "https://flatfox.ch"
+_RESIDENTIAL = {"APARTMENT", "HOUSE", "SHARED", ""}
+
+
+def _num(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class FlatfoxSource(SourceAdapter):
+    name = "flatfox"
+
+    def __init__(self, max_pages: int = 20, page_size: int = 100, delay_s: float = 1.0,
+                 client: httpx.Client | None = None):
+        self.max_pages = max_pages
+        self.page_size = page_size
+        self.delay_s = delay_s
+        self.client = client
+
+    def fetch(self) -> Iterator[RawListing | None]:
+        client = self.client or httpx.Client(timeout=30, headers={"User-Agent": "Wohnkompass/1.0"})
+        try:
+            offset = 0
+            for _ in range(self.max_pages):
+                resp = client.get(f"{BASE_URL}/api/v1/public-listing/",
+                                  params={"limit": self.page_size, "offset": offset})
+                resp.raise_for_status()
+                data = resp.json()
+                for item in data.get("results", []):
+                    yield self.parse(item)
+                if not data.get("next"):
+                    break
+                offset += self.page_size
+                time.sleep(self.delay_s)
+        finally:
+            if self.client is None:
+                client.close()
+
+    @staticmethod
+    def parse(item: dict) -> RawListing | None:
+        category = str(item.get("object_category") or "").upper()
+        if category not in _RESIDENTIAL:
+            return None  # parking spaces, commercial, …
+        offer = str(item.get("offer_type") or "RENT").upper()
+        offer_type = "buy" if offer in {"SALE", "BUY"} else "rent"
+        if offer_type == "rent":
+            price = _num(item.get("rent_gross")) or _num(item.get("price_display")) or _num(item.get("rent_net"))
+        else:
+            price = _num(item.get("price_display")) or _num(item.get("rent_gross"))
+
+        attributes = []
+        for attr in item.get("attributes") or []:
+            attributes.append(attr.get("name") if isinstance(attr, dict) else str(attr))
+
+        url = item.get("url") or item.get("short_url")
+        if url and url.startswith("/"):
+            url = BASE_URL + url
+
+        image = item.get("cover_image")
+        if isinstance(image, dict):
+            image = image.get("url_thumb_m") or image.get("url_listing_search") or image.get("url")
+        if isinstance(image, str) and image.startswith("/"):
+            image = BASE_URL + image
+
+        description = "\n".join(
+            str(item.get(k)) for k in ("description_title", "description") if item.get(k)
+        )
+        return RawListing(
+            source="flatfox",
+            source_id=str(item.get("pk") or item.get("slug")),
+            offer_type=offer_type,
+            title=item.get("public_title") or item.get("short_title") or item.get("pitch_title") or "",
+            description=description,
+            price=price,
+            rooms=_num(item.get("number_of_rooms")),
+            area_m2=_num(item.get("surface_living")) or _num(item.get("space_display")),
+            floor=item.get("floor"),
+            year_built=item.get("year_built"),
+            street=item.get("street"),
+            zip=str(item.get("zipcode")) if item.get("zipcode") else None,
+            city=item.get("city"),
+            lat=_num(item.get("latitude")),
+            lon=_num(item.get("longitude")),
+            attributes=[a for a in attributes if a],
+            url=url,
+            image_url=image if isinstance(image, str) else None,
+            is_temporary=bool(item.get("is_temporary")),
+            published_at=item.get("published") or item.get("created"),
+        )

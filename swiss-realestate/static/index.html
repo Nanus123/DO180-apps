@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="de-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wohnkompass Schweiz</title>
+  <meta name="description" content="Alle Wohnungsinserate der grossen Schweizer Plattformen an einem Ort – mit KI-Preisschätzung.">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M8 16l8-7 8 7v8h-5v-5h-6v5H8z' fill='white'/%3E%3C/svg%3E">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-train" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M7 3h10a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V5a2 2 0 0 1 2-2zM5 10h14M8 21l2-4M16 21l-2-4"/><circle cx="8.5" cy="13.5" r="1" fill="currentColor"/><circle cx="15.5" cy="13.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-tram" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M8 2h8M12 2v4M7 6h10a2 2 0 0 1 2 2v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a2 2 0 0 1 2-2zM5 12h14M9 22l1-4M15 22l-1-4"/></symbol>
+    <symbol id="i-bus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 3h12a2 2 0 0 1 2 2v12H4V5a2 2 0 0 1 2-2zM4 11h16M7 17v3M17 17v3"/><circle cx="8" cy="14" r="1" fill="currentColor"/><circle cx="16" cy="14" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-ship" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 17l2-6h14l2 6M7 11V7h10v4M12 3v4M2 21c2 0 2-1.5 4-1.5S8 21 10 21s2-1.5 4-1.5 2 1.5 4 1.5 2-1.5 4-1.5"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M2 9c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2M2 15c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l1.8 5.6L19.5 9.5l-5.7 1.9L12 17l-1.8-5.6L4.5 9.5l5.7-1.9zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9z"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M4 6h16M7 12h10M10 18h4"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon" style="width:18px;height:18px"><use href="#i-home"/></svg></span>
+      Wohnkompass <small>Schweiz</small>
+    </div>
+    <nav class="tabs" aria-label="Bereiche">
+      <a class="tab" href="#suche" data-view="search">Wohnungen</a>
+      <a class="tab" href="#schaetzen" data-view="estimate">Preis schätzen</a>
+      <a class="tab" href="#modell" data-view="model">KI-Modell</a>
+    </nav>
+    <div class="segmented" role="group" aria-label="Angebotsart" id="offer-toggle">
+      <button type="button" data-offer="rent" class="active">Mieten</button>
+      <button type="button" data-offer="buy">Kaufen</button>
+    </div>
+  </header>
+  <p class="banner" id="demo-banner" hidden>
+    Demo-Modus: Die angezeigten Inserate sind synthetisch erzeugt (keine echten Wohnungen). Echte Quellen werden über die Variable <code>SOURCES</code> aktiviert – siehe README.
+  </p>
+
+  <!-- ============ Search ============ -->
+  <main id="view-search" class="search-layout">
+    <form class="filters" id="filters" autocomplete="off">
+      <div class="filters-head">
+        <h2>Filter</h2>
+        <button type="reset" class="link-btn" id="reset-filters">Zurücksetzen</button>
+      </div>
+
+      <div class="fgroup">
+        <label class="flabel" for="f-location">Ort / PLZ</label>
+        <div class="row-loc">
+          <input class="input" id="f-location" name="location" list="locations" placeholder="z.B. Zürich oder 3011">
+          <select class="input" name="radius_km" aria-label="Umkreis">
+            <option value="">exakt</option>
+            <option value="2">+2 km</option>
+            <option value="5">+5 km</option>
+            <option value="10">+10 km</option>
+            <option value="20">+20 km</option>
+            <option value="50">+50 km</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel" id="price-label">Miete pro Monat (CHF)</span>
+        <div class="row2">
+          <input class="input" type="number" name="price_min" min="0" step="100" placeholder="von">
+          <input class="input" type="number" name="price_max" min="0" step="100" placeholder="bis">
+        </div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Zimmer</span>
+        <div class="row2">
+          <select class="input" name="rooms_min" aria-label="Zimmer von"></select>
+          <select class="input" name="rooms_max" aria-label="Zimmer bis"></select>
+        </div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Wohnfläche (m²)</span>
+        <div class="row2">
+          <input class="input" type="number" name="area_min" min="0" step="5" placeholder="von">
+          <input class="input" type="number" name="area_max" min="0" step="5" placeholder="bis">
+        </div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Lage &amp; Aussicht</span>
+        <label class="switch"><span>Nur mit Seesicht</span><input type="checkbox" name="lake_view"></label>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">ÖV-Anbindung</span>
+        <div class="row2" style="margin-bottom:8px">
+          <label><span class="sublabel">Haltestelle max.</span>
+          <select class="input" name="transit_max_m">
+            <option value="">egal</option>
+            <option value="200">≤ 200 m</option>
+            <option value="300">≤ 300 m</option>
+            <option value="500">≤ 500 m</option>
+            <option value="750">≤ 750 m</option>
+            <option value="1000">≤ 1 km</option>
+          </select></label>
+          <label><span class="sublabel">Reisezeit ins Zentrum</span>
+          <select class="input" name="travel_max_min">
+            <option value="">egal</option>
+            <option value="10">≤ 10 Min.</option>
+            <option value="15">≤ 15 Min.</option>
+            <option value="20">≤ 20 Min.</option>
+            <option value="30">≤ 30 Min.</option>
+            <option value="45">≤ 45 Min.</option>
+          </select></label>
+        </div>
+        <div class="chips-select" id="transit-types"></div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Ausstattung</span>
+        <div class="check-grid" id="feature-list"></div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Kanton</span>
+        <div class="chips-select" id="canton-list"></div>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Angebot</span>
+        <label class="switch">
+          <span>Tauschwohnungen ausblenden<small id="swap-count"></small></span>
+          <input type="checkbox" name="hide_swap" checked>
+        </label>
+        <label class="switch">
+          <span>Nur Schnäppchen<small>Preis unter der KI-Preisspanne</small></span>
+          <input type="checkbox" name="deal_only">
+        </label>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Plattformen</span>
+        <div id="source-list"></div>
+      </div>
+    </form>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <section class="results" id="results" aria-live="polite">
+      <div class="results-head">
+        <h1 id="result-count">Wohnungen</h1>
+        <div class="stats" id="stats"></div>
+        <div class="results-tools">
+          <button type="button" class="btn mobile-filter-btn" id="open-filters"><svg class="icon"><use href="#i-filter"/></svg>Filter</button>
+          <select class="input" name="sort" form="filters" aria-label="Sortierung">
+            <option value="newest">Neueste zuerst</option>
+            <option value="deal">Bester Deal (KI)</option>
+            <option value="price_asc">Preis aufsteigend</option>
+            <option value="price_desc">Preis absteigend</option>
+            <option value="price_m2_asc">Preis pro m²</option>
+            <option value="area_desc">Grösste Fläche</option>
+          </select>
+          <div class="segmented" role="group" aria-label="Ansicht" id="view-toggle">
+            <button type="button" data-mode="list" class="active">Liste</button>
+            <button type="button" data-mode="map">Karte</button>
+          </div>
+        </div>
+      </div>
+      <div id="map-wrap" hidden>
+        <div id="map"></div>
+        <div class="map-legend">
+          <span><i class="dot" style="background:#16a34a"></i>unter Marktwert</span>
+          <span><i class="dot" style="background:#64748b"></i>marktgerecht</span>
+          <span><i class="dot" style="background:#ea580c"></i>über Marktwert</span>
+        </div>
+      </div>
+      <div class="cards" id="cards"></div>
+      <div class="more-wrap"><button class="btn" id="load-more" hidden>Mehr laden</button></div>
+    </section>
+  </main>
+
+  <!-- ============ Estimate ============ -->
+  <main id="view-estimate" class="page" hidden>
+    <h1>Preis schätzen</h1>
+    <p class="lead">Das KI-Modell schätzt den marktüblichen Preis einer Wohnung anhand aller aggregierten Inserate – inklusive 80-%-Preisspanne und vergleichbarer Angebote in der Nähe.</p>
+    <div class="two-col">
+      <form class="panel form-grid" id="estimate-form" autocomplete="off">
+        <div class="field">
+          <label>Angebotsart</label>
+          <div class="segmented" id="est-offer">
+            <button type="button" data-offer="rent" class="active">Miete</button>
+            <button type="button" data-offer="buy">Kauf</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="e-location">Ort oder PLZ</label>
+          <input class="input" id="e-location" name="location" list="locations" required placeholder="z.B. Luzern">
+        </div>
+        <div class="row2">
+          <div class="field"><label for="e-rooms">Zimmer</label><select class="input" id="e-rooms" name="rooms"></select></div>
+          <div class="field"><label for="e-area">Wohnfläche m²</label><input class="input" id="e-area" name="area_m2" type="number" min="10" max="1000" value="80" required></div>
+        </div>
+        <div class="row2">
+          <div class="field"><label for="e-floor">Stockwerk</label><input class="input" id="e-floor" name="floor" type="number" min="-1" max="40" placeholder="optional"></div>
+          <div class="field"><label for="e-year">Baujahr</label><input class="input" id="e-year" name="year_built" type="number" min="1800" max="2100" placeholder="optional"></div>
+        </div>
+        <div class="field">
+          <label>Ausstattung</label>
+          <div class="check-grid" id="e-features"></div>
+        </div>
+        <label class="switch"><span>Seesicht</span><input type="checkbox" name="lake_view"></label>
+        <div class="row2">
+          <div class="field"><label for="e-transit">Distanz ÖV (m)</label><input class="input" id="e-transit" name="transit_distance_m" type="number" min="0" max="10000" placeholder="optional"></div>
+          <div class="field"><label for="e-travel">Min. ins Zentrum</label><input class="input" id="e-travel" name="travel_time_hub_min" type="number" min="0" max="180" placeholder="optional"></div>
+        </div>
+        <div class="field">
+          <label>Verkehrsmittel an der Haltestelle</label>
+          <div class="chips-select" id="e-transit-types"></div>
+        </div>
+        <button class="btn primary" type="submit"><svg class="icon"><use href="#i-spark"/></svg> Preis schätzen</button>
+      </form>
+      <section class="panel estimate-result" id="estimate-result" aria-live="polite">
+        <p class="placeholder-note">Gib die Eckdaten der Wohnung ein, um eine Schätzung zu erhalten.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- ============ Model ============ -->
+  <main id="view-model" class="page" hidden>
+    <h1>KI-Preismodell</h1>
+    <p class="lead">Gradient-Boosting-Modell (scikit-learn), trainiert auf den aggregierten Inseraten. Die Kennzahlen stammen aus einem zurückgehaltenen Testdatensatz, den das Modell beim Training nicht gesehen hat.</p>
+    <div class="model-grid" id="model-panels"></div>
+    <div class="panel method">
+      <h2>So funktioniert es</h2>
+      <ul>
+        <li><b>Daten:</b> Inserate aller angebundenen Plattformen werden vereinheitlicht; Duplikate (gleiche Wohnung auf mehreren Plattformen) werden zusammengeführt.</li>
+        <li><b>Merkmale:</b> Zimmer, Fläche, Stockwerk, Baujahr, Koordinaten, Kanton, Ausstattung, Seesicht, Distanz zur ÖV-Haltestelle, Verkehrsmittel, Reisezeit ins nächste Zentrum.</li>
+        <li><b>Training:</b> Ziel ist der logarithmierte Preis; getrennte Modelle für Miete und Kauf. Tauschwohnungen werden ausgeschlossen, da ihre Mieten meist auf alten Verträgen beruhen.</li>
+        <li><b>Unsicherheit:</b> Zwei Quantil-Modelle (10 % / 90 %) liefern die Preisspanne, konform kalibriert auf einem separaten Datensatz.</li>
+        <li><b>Deal-Bewertung:</b> Jedes Inserat wird von einem Modell bewertet, das es beim Training nicht gesehen hat (Out-of-Fold). Liegt der Preis unter der 80-%-Spanne, gilt er als Schnäppchen, darüber als über Marktwert. Kleine Abweichungen innerhalb der Modellunsicherheit gelten als marktgerecht.</li>
+      </ul>
+      <p><button class="btn" id="refresh-btn">Daten neu laden &amp; Modell neu trainieren</button> <span id="refresh-status" class="sub"></span></p>
+    </div>
+  </main>
+
+  <datalist id="locations"></datalist>
+  <dialog id="detail" aria-labelledby="detail-title"></dialog>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
