@@ -42,6 +42,19 @@
 
   <!-- ============ Search ============ -->
   <main id="view-search" class="search-layout">
+    <section class="hero" aria-label="Schnellsuche">
+      <div>
+        <h1>Dein Zuhause in der Schweiz – <em>mit KI-Preischeck</em></h1>
+        <p>Alle grossen Plattformen an einem Ort. Tauschwohnungen ausgeblendet, Preise von der KI bewertet.</p>
+      </div>
+      <div class="hero-side">
+        <form class="quick" id="quick-search" autocomplete="off">
+          <input id="quick-location" list="locations" placeholder="Ort oder PLZ, z.B. Zürich" aria-label="Ort oder PLZ">
+          <button class="btn primary" type="submit">Suchen</button>
+        </form>
+        <div class="hero-stats" id="hero-stats"></div>
+      </div>
+    </section>
     <form class="filters" id="filters" autocomplete="off">
       <div class="filters-head">
         <h2>Filter</h2>

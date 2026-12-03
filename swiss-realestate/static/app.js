@@ -102,6 +102,10 @@
       || '<span class="addr">Keine Quellen</span>';
     $('#swap-count').textContent = meta.swap_count ? `${nf.format(meta.swap_count)} erkannt` : '';
     $('#demo-banner').hidden = !meta.demo_mode;
+    const stats = [[nf.format(meta.total || 0), meta.total === 1 ? 'Inserat' : 'Inserate'],
+      [meta.sources.length, meta.sources.length === 1 ? 'Plattform' : 'Plattformen'],
+      [meta.cantons.length, 'Kantone']];
+    $('#hero-stats').innerHTML = stats.map(([v, l]) => `<span><b>${v}</b> ${l}</span>`).join('');
   }
 
   async function loadMeta() {
@@ -167,6 +171,7 @@
     p.set('page', state.page);
     p.set('page_size', 24);
     $('#results').classList.add('loading');
+    if (reset && !$('#cards').children.length) $('#cards').innerHTML = skeletonCards();
     try {
       const data = await api(`/api/listings?${p}`);
       if (id !== state.reqId) return;
@@ -192,7 +197,14 @@
     $('#stats').innerHTML = chips.map((c) => `<span class="stat">${c}</span>`).join('');
   }
 
-  function cardHTML(it) {
+  function skeletonCards(n = 6) {
+    const one = `<article class="card skeleton" aria-hidden="true"><div class="sk sk-media"></div><div class="card-body">
+      <div class="sk sk-line" style="width:45%;height:22px"></div><div class="sk sk-line" style="width:70%"></div>
+      <div class="sk sk-line" style="width:90%"></div><div class="sk sk-line" style="width:60%"></div></div></article>`;
+    return one.repeat(n);
+  }
+
+  function cardHTML(it, i = 0) {
     const pred = it.prediction;
     const cls = pred ? pred.rating : null;
     const media = safeUrl(it.image_url)
@@ -206,7 +218,7 @@
     feats.slice(0, 4).forEach((f) => tags.push(`<span class="tag">${esc(state.featureLabels[f] || f)}</span>`));
     if (feats.length > 4) tags.push(`<span class="tag">+${feats.length - 4}</span>`);
     return `
-      <article class="card" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}">
+      <article class="card" tabindex="0" data-id="${esc(it.id)}" aria-label="${esc(it.title)}" style="--i:${Math.min(i, 12)}">
         <div class="card-media" style="--hue:${hue(it.city)}">
           ${media}
           <div class="media-badges">${sourceLabels(it).map((l) => `<span class="src">${esc(l)}</span>`).join('')}</div>
@@ -520,6 +532,14 @@
     $$('#est-offer button').forEach((x) => x.classList.toggle('active', x === b));
   }));
   $$('#view-toggle button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  // Hero quick search drives the location filter.
+  $('#quick-search').addEventListener('submit', (e) => {
+    e.preventDefault();
+    form.location.value = $('#quick-location').value.trim();
+    runSearch(true);
+    $('#results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  form.location.addEventListener('input', () => { $('#quick-location').value = form.location.value; });
   form.addEventListener('input', scheduleSearch);
   form.addEventListener('submit', (e) => { e.preventDefault(); runSearch(true); });
   form.addEventListener('reset', () => setTimeout(() => runSearch(true), 0));
@@ -560,6 +580,7 @@
       return;
     }
     applyParams(params);
+    $('#quick-location').value = form.location.value;
     showView(VIEWS[location.hash.slice(1)] || 'search');
     runSearch(true);
   }
