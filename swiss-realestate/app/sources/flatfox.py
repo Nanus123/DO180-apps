@@ -42,17 +42,21 @@ class FlatfoxSource(SourceAdapter):
     def fetch(self) -> Iterator[RawListing | None]:
         client = self.client or httpx.Client(timeout=30, headers={"User-Agent": "Wohnkompass/1.0"})
         try:
-            offset = 0
-            for _ in range(self.max_pages):
-                resp = client.get(f"{BASE_URL}/api/v1/public-listing/",
-                                  params={"limit": self.page_size, "offset": offset})
+            url, params = f"{BASE_URL}/api/v1/public-listing/", {"limit": self.page_size}
+            for page in range(self.max_pages):
+                resp = client.get(url, params=params)
                 resp.raise_for_status()
                 data = resp.json()
-                for item in data.get("results", []):
+                results = data.get("results", [])
+                log.info("Flatfox Seite %d: %d Inserate", page + 1, len(results))
+                for item in results:
                     yield self.parse(item)
-                if not data.get("next"):
+                # Follow the API's own "next" link: the server may cap the page size.
+                url, params = data.get("next"), None
+                if not url:
                     break
-                offset += self.page_size
+                if url.startswith("/"):
+                    url = BASE_URL + url
                 time.sleep(self.delay_s)
         finally:
             if self.client is None:
