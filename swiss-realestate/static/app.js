@@ -254,7 +254,7 @@
 
   function analysisHTML(it) {
     const pred = it.prediction;
-    if (!pred) return '<div class="analysis"><div class="sub">Für dieses Inserat liegt noch keine KI-Schätzung vor.</div></div>';
+    if (!pred) return '<div class="analysis"><div class="sub">Für dieses Inserat gibt es keine verlässliche KI-Schätzung: Fläche oder Zimmerzahl sind ungewöhnlich oder fehlen, oder das Modell ist noch nicht trainiert.</div></div>';
     const cls = pred.rating || 'fair';
     return `
       <div class="analysis">
@@ -387,6 +387,7 @@
       <div class="sub">${icon('i-spark')} Geschätzter Marktwert · ${esc(r.location.city)} (${esc(r.location.canton || '–')})</div>
       <div class="big">${chf(r.price)} <span class="per">${unit}</span></div>
       <div class="sub">80-%-Spanne ${chf(r.low)} – ${chf(r.high)} · ${chf(r.price_m2)} pro m²</div>
+      ${r.warning ? `<p class="addr error">Achtung, unsichere Schätzung: ${esc(r.warning)}.</p>` : ''}
       <div style="margin:18px 0 6px">${rangeHTML(pred, null)}</div>
       <p class="addr">Modell trainiert auf ${nf.format(r.model.n_samples || 0)} Inseraten; durchschnittliche Abweichung im Test ±${r.model.mape_pct ?? '–'} %.</p>
       <h2 style="margin-top:18px">Vergleichbare Angebote in der Nähe</h2>

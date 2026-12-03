@@ -179,6 +179,13 @@ Interaktive Doku: <http://localhost:8000/docs>
 
 ## Grenzen
 
+* **Kanton:** Er wird aus der Postleitzahl bestimmt. Eingebaut ist eine grobe Bereichstabelle (PLZ-Gebiete
+  halten sich nicht exakt an Kantonsgrenzen). Für exakte Werte `python scripts/build_plz.py` ausführen: Das
+  Skript lädt die GeoNames-Daten und schreibt `app/data/plz_canton.json`, die die App dann bevorzugt.
+* **Unsichere Schätzungen:** Inserate mit ungewöhnlichem Verhältnis von Fläche zu Zimmerzahl (unter 10 oder über
+  60 m² pro Zimmer) oder mit einer Fläche ausserhalb des Trainingsbereichs bekommen keine KI-Bewertung. Sie
+  gehen auch nicht ins Training ein.
+
 * Seesicht und Tauschwohnungen werden aus dem Inseratstext erkannt, ausser die Plattform liefert ein eigenes
   Merkmal. Inserate ohne entsprechende Angabe können nicht erkannt werden.
 * Die Kartenkacheln kommen von OpenStreetMap. Für viel Verkehr einen eigenen Kachel-Anbieter verwenden

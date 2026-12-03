@@ -151,12 +151,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "transit_types": [t for t in req.transit_types if t in TRANSIT_TYPES],
             "travel_time_hub_min": req.travel_time_hub_min, "is_temporary": req.is_temporary,
         }
+        warning = model.warning(record)
         mid, low, high = (float(v[0]) for v in model.predict([record]))
         rounding = 10 if req.offer_type == "rent" else 1000
         r = lambda v: round(v / rounding) * rounding  # noqa: E731
         return {
             "price": r(mid), "low": r(low), "high": r(high),
             "price_m2": round(mid / req.area_m2, 1),
+            "warning": warning,
             "location": place,
             "model": {"mae_chf": model.metrics.get("mae_chf"), "mape_pct": model.metrics.get("mape_pct"),
                       "n_samples": model.metrics.get("n_samples"), "trained_at": model.trained_at},

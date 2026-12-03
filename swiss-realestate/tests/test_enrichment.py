@@ -91,3 +91,19 @@ def test_normalize_drops_unsafe_urls():
                      image_url="http://insecure.example/img.jpg")
     row = enrichment.normalize(raw)
     assert row["url"] is None and row["image_url"] is None
+
+
+@pytest.mark.parametrize("plz,canton", [
+    (8001, "ZH"), (3011, "BE"), (4051, "BS"), (1630, "FR"), (1003, "VD"), (1201, "GE"), (6003, "LU"),
+    (9000, "SG"), (6900, "TI"), (2800, "JU"), (4464, "BL"), (8808, "SZ"), (4663, "AG"), (2540, "SO"),
+    ("1630", "FR"), (9490, None), ("abc", None), (None, None),
+])
+def test_canton_from_zip(plz, canton):
+    from app import geo
+    assert geo.canton_from_zip(plz) == canton
+
+
+def test_canton_from_zip_beats_distance_guess():
+    # Bulle is >15 km from any reference town: previously no canton at all.
+    row = enrichment.normalize(RawListing(source="x", source_id="1", price=1800, zip="1630", city="Bulle"))
+    assert row["canton"] == "FR"

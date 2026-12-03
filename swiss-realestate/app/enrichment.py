@@ -176,7 +176,7 @@ def normalize(raw: RawListing, now: str | None = None) -> dict | None:
         lat, lon, coords_approx = town.lat, town.lon, 1
     canton = (raw.canton or "").upper() or None
     if canton not in geo.CANTONS:
-        canton = geo.infer_canton(lat, lon, raw.city)
+        canton = geo.infer_canton(lat, lon, raw.city, raw.zip)
 
     transit = raw.transit or {}
     transit_types = [t for t in (transit.get("types") or []) if t in TRANSIT_TYPES]

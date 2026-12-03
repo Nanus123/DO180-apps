@@ -8,8 +8,10 @@ The town table serves three purposes:
 
 from __future__ import annotations
 
+import json
 import math
 import unicodedata
+from pathlib import Path
 from dataclasses import dataclass
 
 CANTONS: dict[str, str] = {
@@ -114,6 +116,70 @@ HUB_STATIONS: dict[str, str] = {
 }
 
 
+# Coarse postcode ranges (lo, hi, canton). Later entries override earlier ones, so the specific
+# exceptions come last. Swiss postcodes do not follow cantonal borders exactly: this table is an
+# approximation (Liechtenstein, 9485-9498, maps to None). For exact data run scripts/build_plz.py,
+# which writes app/data/plz_canton.json from GeoNames; that file takes precedence when present.
+PLZ_RANGES: list[tuple[int, int, str]] = [
+    (1000, 1199, "VD"), (1200, 1259, "GE"), (1260, 1279, "VD"), (1280, 1290, "GE"), (1291, 1299, "VD"),
+    (1300, 1469, "VD"), (1470, 1489, "FR"), (1490, 1549, "VD"), (1550, 1569, "FR"), (1570, 1599, "VD"),
+    (1600, 1799, "FR"), (1800, 1889, "VD"), (1890, 1999, "VS"),
+    (2000, 2332, "NE"), (2333, 2333, "BE"), (2334, 2399, "JU"), (2400, 2499, "NE"), (2500, 2799, "BE"),
+    (2800, 2999, "JU"), (3000, 3899, "BE"), (3900, 3999, "VS"),
+    (4000, 4059, "BS"), (4060, 4124, "BL"), (4125, 4126, "BS"), (4127, 4299, "BL"), (4300, 4399, "AG"),
+    (4400, 4499, "BL"), (4500, 4899, "SO"), (4900, 4999, "BE"), (5000, 5999, "AG"),
+    (6000, 6051, "LU"), (6052, 6052, "NW"), (6053, 6099, "OW"), (6100, 6299, "LU"), (6300, 6349, "ZG"),
+    (6350, 6361, "LU"), (6362, 6389, "NW"), (6390, 6399, "OW"), (6400, 6449, "SZ"), (6450, 6499, "UR"),
+    (6500, 6999, "TI"), (7000, 7999, "GR"),
+    (8000, 8199, "ZH"), (8200, 8299, "SH"), (8300, 8499, "ZH"), (8500, 8599, "TG"), (8600, 8639, "ZH"),
+    (8640, 8649, "SG"), (8650, 8715, "ZH"), (8716, 8749, "SG"), (8750, 8799, "GL"), (8800, 8805, "ZH"),
+    (8806, 8809, "SZ"), (8810, 8829, "ZH"), (8830, 8864, "SZ"), (8865, 8869, "GL"), (8870, 8899, "SG"),
+    (8900, 8999, "ZH"),
+    (9000, 9034, "SG"), (9035, 9049, "AR"), (9050, 9052, "AI"), (9053, 9053, "AR"), (9054, 9054, "AI"),
+    (9055, 9056, "AR"), (9057, 9058, "AI"), (9059, 9099, "SG"), (9100, 9112, "AR"), (9113, 9130, "SG"),
+    (9200, 9213, "SG"), (9214, 9229, "TG"), (9230, 9319, "SG"), (9320, 9322, "TG"), (9323, 9324, "SG"),
+    (9325, 9326, "TG"), (9327, 9409, "SG"), (9410, 9412, "AR"), (9413, 9414, "AI"), (9415, 9425, "SG"),
+    (9426, 9428, "AR"), (9429, 9484, "SG"), (9500, 9539, "SG"), (9540, 9599, "TG"), (9600, 9699, "SG"),
+    # exceptions: postcodes whose municipality lies in a neighbouring canton
+    (1607, 1608, "VD"), (1610, 1614, "VD"), (2523, 2525, "NE"), (2540, 2541, "SO"), (2544, 2545, "SO"),
+    (3210, 3217, "FR"), (3280, 3280, "FR"), (4143, 4143, "SO"), (4145, 4146, "SO"), (4204, 4204, "SO"),
+    (4206, 4206, "SO"), (4208, 4208, "SO"), (4226, 4229, "SO"), (4245, 4245, "SO"), (4413, 4413, "SO"),
+    (4468, 4468, "SO"), (4663, 4669, "AG"), (5012, 5015, "SO"), (5746, 5746, "SO"), (6083, 6086, "BE"),
+    (6344, 6344, "LU"), (6377, 6377, "UR"), (6404, 6404, "LU"), (6535, 6565, "GR"), (7310, 7329, "SG"),
+    (8245, 8248, "ZH"), (8253, 8259, "TG"), (8264, 8299, "TG"), (8905, 8905, "AG"), (8956, 8969, "AG"),
+]
+
+_PLZ_EXACT: dict[str, str] | None = None
+
+
+def _exact_plz_table() -> dict[str, str]:
+    global _PLZ_EXACT
+    if _PLZ_EXACT is None:
+        path = Path(__file__).parent / "data" / "plz_canton.json"
+        try:
+            _PLZ_EXACT = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _PLZ_EXACT = {}
+    return _PLZ_EXACT
+
+
+def canton_from_zip(zip_code: str | int | None) -> str | None:
+    """Canton for a Swiss postcode: exact table if available, else the coarse range table."""
+    try:
+        plz = int(str(zip_code).strip()[:4])
+    except (TypeError, ValueError):
+        return None
+    if not 1000 <= plz <= 9999 or 9485 <= plz <= 9498:
+        return None  # not Swiss / Liechtenstein
+    exact = _exact_plz_table().get(str(plz))
+    if exact in CANTONS:
+        return exact
+    for lo, hi, canton in reversed(PLZ_RANGES):
+        if lo <= plz <= hi:
+            return canton
+    return None
+
+
 def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6371.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
@@ -162,7 +228,12 @@ def nearest_town(lat: float, lon: float, max_km: float = 30.0) -> Town | None:
     return best
 
 
-def infer_canton(lat: float | None, lon: float | None, city: str | None) -> str | None:
+def infer_canton(lat: float | None, lon: float | None, city: str | None,
+                 zip_code: str | None = None) -> str | None:
+    """Postcode first, then a known town name, then the nearest reference town (<= 15 km)."""
+    by_zip = canton_from_zip(zip_code)
+    if by_zip:
+        return by_zip
     town = find_town(city)
     if town:
         return town.canton

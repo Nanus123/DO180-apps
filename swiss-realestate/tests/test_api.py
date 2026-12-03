@@ -111,3 +111,15 @@ def test_training_survives_empty_and_constant_columns():
     for q in (None, 0.1, 0.9):
         model = pm._make_regressor(q, X).fit(X, y)
         assert np.isfinite(model.predict(X)).all()
+
+
+def test_unreliable_listings_get_no_rating(client):
+    from app.ml.price_model import plausibility_warning
+
+    assert plausibility_warning({"area_m2": 87, "rooms": 1}) is not None      # 87 m² for one room
+    assert plausibility_warning({"area_m2": 17, "rooms": 1}, (25, 150)) is not None  # tiny, outside range
+    assert plausibility_warning({"area_m2": 85, "rooms": 3.5}, (25, 150)) is None
+    r = client.post("/api/predict", json={"rooms": 1, "area_m2": 90, "location": "Basel"}).json()
+    assert r["warning"]
+    ok = client.post("/api/predict", json={"rooms": 3.5, "area_m2": 85, "location": "Basel"}).json()
+    assert ok["warning"] is None

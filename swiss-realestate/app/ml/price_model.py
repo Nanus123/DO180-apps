@@ -36,7 +36,10 @@ from ..geo import CANTON_CODES, fold
 log = logging.getLogger(__name__)
 
 OFFER_TYPES = ("rent", "buy")
-MODEL_VERSION = 3  # bump when the feature set changes; older saved models are retrained
+MODEL_VERSION = 4
+# Living area per room outside this range points to a data error (wrong room count, a loft, a studio
+# listed as several rooms) and is neither trained on nor rated.
+AREA_PER_ROOM = (10.0, 60.0)  # bump when the feature set changes; older saved models are retrained
 MIN_TRAINING_SAMPLES = 60
 FEATURE_KEYS = list(FEATURES)
 NUMERIC_COLUMNS = [
@@ -134,6 +137,12 @@ class PriceModel:
     # Conformal correction (log scale) that widens the raw quantile interval to ~80 % coverage.
     interval_margin: float = 0.0
     version: int = MODEL_VERSION
+    # Training range of the living area (2nd to 98th percentile); outside it the model extrapolates.
+    area_range: tuple = (0.0, 1e9)
+
+    def warning(self, rec: dict) -> str | None:
+        """Why a prediction for this listing is not reliable, or None."""
+        return plausibility_warning(rec, self.area_range)
 
     def predict_log(self, X: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         stacked = np.vstack([self.low.predict(X) - self.interval_margin, self.mid.predict(X),
@@ -150,6 +159,18 @@ class PriceModel:
                 "metrics": self.metrics, "importances": self.importances}
 
 
+def plausibility_warning(rec: dict, area_range: tuple = (0.0, 1e9)) -> str | None:
+    area, rooms = rec.get("area_m2"), rec.get("rooms")
+    if not area or not rooms:
+        return "Fläche oder Zimmerzahl fehlt"
+    per_room = area / rooms
+    if not AREA_PER_ROOM[0] <= per_room <= AREA_PER_ROOM[1]:
+        return f"Ungewöhnliches Verhältnis von Fläche ({area:g} m²) zu Zimmerzahl ({rooms:g})"
+    if not area_range[0] <= area <= area_range[1]:
+        return f"Fläche ({area:g} m²) liegt ausserhalb des Bereichs der Trainingsdaten"
+    return None
+
+
 def _training_rows(conn: sqlite3.Connection, offer_type: str) -> list[dict]:
     rows = conn.execute(
         """SELECT * FROM listings
@@ -163,6 +184,7 @@ def _training_rows(conn: sqlite3.Connection, offer_type: str) -> list[dict]:
         rec["features"] = json.loads(rec["features"])
         rec["transit_types"] = json.loads(rec["transit_types"])
         records.append(rec)
+    records = [r for r in records if plausibility_warning(r) is None]
     if len(records) < 20:
         return records
     ppm = np.array([r["price"] / r["area_m2"] for r in records])
@@ -237,8 +259,10 @@ def train(conn: sqlite3.Connection, offer_type: str) -> tuple[PriceModel, dict] 
 
     # Final models use all available data; the calibrated margin is kept.
     models = fit_models(X, y)
+    area_range = tuple(float(v) for v in np.percentile([r["area_m2"] for r in records], [2, 98]))
     model = PriceModel(offer_type, models["mid"], models["low"], models["high"], metrics, importances,
-                       datetime.now(timezone.utc).isoformat(timespec="seconds"), margin)
+                       datetime.now(timezone.utc).isoformat(timespec="seconds"), margin,
+                       area_range=area_range)
 
     # Out-of-fold centre + normalised conformal scaling of the interval width.
     oof = _out_of_fold(X, y)
@@ -274,9 +298,13 @@ def score_listings(conn: sqlite3.Connection, model: PriceModel, oof: dict | None
                 mid_log[i] = centre
     mid, low, high = np.exp(mid_log), np.exp(low_log), np.exp(high_log)
     rounding = 10 if model.offer_type == "rent" else 1000
-    updates = [(round(float(m) / rounding) * rounding, round(float(lo) / rounding) * rounding,
-                round(float(hi) / rounding) * rounding, rec["id"])
-               for rec, m, lo, hi in zip(records, mid, low, high)]
+    updates = []
+    for rec, m, lo, hi in zip(records, mid, low, high):
+        if model.warning(rec):  # unreliable: store no prediction rather than a misleading one
+            updates.append((None, None, None, rec["id"]))
+        else:
+            updates.append((round(float(m) / rounding) * rounding, round(float(lo) / rounding) * rounding,
+                            round(float(hi) / rounding) * rounding, rec["id"]))
     conn.executemany("UPDATE listings SET predicted_price = ?, predicted_low = ?, predicted_high = ? "
                      "WHERE id = ?", updates)
     conn.commit()
