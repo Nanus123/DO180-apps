@@ -38,6 +38,8 @@ class Settings:
     transit_enrich: bool = False
     transit_max_lookups: int = 500
     flatfox_max_pages: int = 20
+    # Extra query parameters for the Flatfox API, e.g. "object_category=APARTMENT&offer_type=RENT".
+    flatfox_params: str = ""
     request_delay_s: float = 1.0
     # Protects POST /api/admin/refresh. Empty = no protection (local development only).
     admin_token: str = ""
@@ -54,6 +56,7 @@ class Settings:
             transit_enrich=_env_bool("TRANSIT_ENRICH", False),
             transit_max_lookups=int(os.getenv("TRANSIT_MAX_LOOKUPS", "500")),
             flatfox_max_pages=int(os.getenv("FLATFOX_MAX_PAGES", "20")),
+            flatfox_params=os.getenv("FLATFOX_PARAMS", ""),
             request_delay_s=float(os.getenv("REQUEST_DELAY_S", "1.0")),
             admin_token=os.getenv("ADMIN_TOKEN", ""),
         )

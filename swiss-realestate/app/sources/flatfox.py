@@ -33,7 +33,8 @@ class FlatfoxSource(SourceAdapter):
     name = "flatfox"
 
     def __init__(self, max_pages: int = 20, page_size: int = 100, delay_s: float = 1.0,
-                 client: httpx.Client | None = None):
+                 client: httpx.Client | None = None, extra_params: dict | None = None):
+        self.extra_params = extra_params or {}
         self.max_pages = max_pages
         self.page_size = page_size
         self.delay_s = delay_s
@@ -42,7 +43,8 @@ class FlatfoxSource(SourceAdapter):
     def fetch(self) -> Iterator[RawListing | None]:
         client = self.client or httpx.Client(timeout=30, headers={"User-Agent": "Wohnkompass/1.0"})
         try:
-            url, params = f"{BASE_URL}/api/v1/public-listing/", {"limit": self.page_size}
+            url = f"{BASE_URL}/api/v1/public-listing/"
+            params = {"limit": self.page_size, **self.extra_params}
             for page in range(self.max_pages):
                 resp = client.get(url, params=params)
                 resp.raise_for_status()
@@ -122,16 +124,21 @@ class FlatfoxSource(SourceAdapter):
 
 
 def _diagnose(pages: int = 5) -> None:
-    """`python -m app.sources.flatfox [pages]`: show why listings are kept or dropped."""
+    """`python -m app.sources.flatfox [pages] [key=value ...]`: show why listings are kept or dropped.
+
+    Extra key=value arguments are sent as query parameters, to test whether the API filters on them.
+    """
     import sys
     from collections import Counter
 
-    pages = int(sys.argv[1]) if len(sys.argv) > 1 else pages
+    args = sys.argv[1:]
+    pages = int(args[0]) if args and args[0].isdigit() else pages
+    extra = dict(a.split("=", 1) for a in args if "=" in a)
     counts: dict[str, Counter] = {k: Counter() for k in
                                   ("object_category", "status", "offer_type", "reserved", "price", "parsed")}
     created: list[str] = []
     with httpx.Client(timeout=30, headers={"User-Agent": "Wohnkompass/1.0"}) as client:
-        url, params = f"{BASE_URL}/api/v1/public-listing/", {"limit": 100}
+        url, params = f"{BASE_URL}/api/v1/public-listing/", {"limit": 100, **extra}
         for _ in range(pages):
             data = client.get(url, params=params).raise_for_status().json()
             for item in data["results"]:

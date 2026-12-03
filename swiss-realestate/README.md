@@ -106,7 +106,8 @@ getestet werden (kein Netzzugang). Das Parsen ist defensiv geschrieben und mit e
 | `DEMO_LISTINGS`        | `2500`                  | Anzahl Demo-Wohnungen (plus Duplikate auf anderen Plattformen) |
 | `TRANSIT_ENRICH`       | `false`                 | Nächste ÖV-Haltestelle und Reisezeit via transport.opendata.ch |
 | `TRANSIT_MAX_LOOKUPS`  | `500`                   | Max. ÖV-Abfragen pro Import (Ergebnisse werden gecacht)        |
-| `FLATFOX_MAX_PAGES`    | `20`                    | Seiten à 100 Inserate                                          |
+| `FLATFOX_MAX_PAGES`    | `20`                    | Seiten à 100 Inserate (davon sind nur ca. 8 % Wohnungen)       |
+| `FLATFOX_PARAMS`       | leer                    | Zusätzliche API-Filter, z.B. `object_category=APARTMENT`       |
 | `REQUEST_DELAY_S`      | `1.0`                   | Pause zwischen API-Anfragen                                    |
 | `ADMIN_TOKEN`          | leer                    | Schützt `POST /api/admin/refresh`; **in Produktion setzen**    |
 

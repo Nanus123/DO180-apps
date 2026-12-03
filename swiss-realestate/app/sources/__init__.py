@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import parse_qsl
 
 from ..config import Settings
 from .base import PLATFORM_LABELS, RawListing, SourceAdapter, platform_label
@@ -21,7 +22,8 @@ def build_sources(settings: Settings, names: list[str] | None = None) -> list[So
         if name == "demo":
             adapters.append(DemoSource(settings.demo_listings, settings.demo_seed))
         elif name == "flatfox" and not FeedSource.from_env("flatfox"):
-            adapters.append(FlatfoxSource(settings.flatfox_max_pages, delay_s=settings.request_delay_s))
+            adapters.append(FlatfoxSource(settings.flatfox_max_pages, delay_s=settings.request_delay_s,
+                                          extra_params=dict(parse_qsl(settings.flatfox_params))))
         else:
             feed = FeedSource.from_env(name)
             if feed is None:
