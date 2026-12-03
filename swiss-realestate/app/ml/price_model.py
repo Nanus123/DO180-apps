@@ -36,7 +36,7 @@ from ..geo import CANTON_CODES, fold
 log = logging.getLogger(__name__)
 
 OFFER_TYPES = ("rent", "buy")
-MODEL_VERSION = 2  # bump when the feature set changes; older saved models are retrained
+MODEL_VERSION = 3  # bump when the feature set changes; older saved models are retrained
 MIN_TRAINING_SAMPLES = 60
 FEATURE_KEYS = list(FEATURES)
 NUMERIC_COLUMNS = [
@@ -99,8 +99,16 @@ def _target_encoder() -> TargetEncoder:
     return TargetEncoder(target_type="continuous", random_state=42)
 
 
-def _make_regressor(quantile: float | None) -> Pipeline:
-    """Municipality -> smoothed price level (cross-fitted target encoding), then gradient boosting."""
+def _informative_columns(X: pd.DataFrame) -> list[str]:
+    """Columns with at least two distinct known values. All-empty or constant columns (e.g. transit
+    data when no transit lookup was done) crash scikit-learn's binning and carry no signal anyway."""
+    return [c for c in X.columns if c != "city_key" and X[c].nunique(dropna=True) >= 2]
+
+
+def _make_regressor(quantile: float | None, X_fit: pd.DataFrame) -> Pipeline:
+    """Municipality -> smoothed price level (cross-fitted target encoding), then gradient boosting.
+
+    The pipeline selects its own columns, so it can be applied to the full feature frame."""
     common = dict(max_iter=400, learning_rate=0.06, max_leaf_nodes=31, min_samples_leaf=15,
                   l2_regularization=0.1, categorical_features="from_dtype", random_state=42)
     if quantile is None:
@@ -108,8 +116,8 @@ def _make_regressor(quantile: float | None) -> Pipeline:
     else:
         booster = HistGradientBoostingRegressor(loss="quantile", quantile=quantile, **common)
     prep = ColumnTransformer(
-        [("city", _target_encoder(), ["city_key"])],
-        remainder="passthrough", verbose_feature_names_out=False,
+        [("city", _target_encoder(), ["city_key"]), ("rest", "passthrough", _informative_columns(X_fit))],
+        remainder="drop", verbose_feature_names_out=False,
     ).set_output(transform="pandas")
     return Pipeline([("prep", prep), ("model", booster)])
 
@@ -178,7 +186,7 @@ def _out_of_fold(X: pd.DataFrame, y: np.ndarray, folds: int = 5) -> np.ndarray:
     """Log-price predictions where every listing is scored by a model that never saw it."""
     oof = np.empty(len(y))
     for train_idx, test_idx in KFold(folds, shuffle=True, random_state=0).split(X):
-        model = _make_regressor(None).fit(X.iloc[train_idx], y[train_idx])
+        model = _make_regressor(None, X.iloc[train_idx]).fit(X.iloc[train_idx], y[train_idx])
         oof[test_idx] = model.predict(X.iloc[test_idx])
     return oof
 
@@ -202,7 +210,8 @@ def train(conn: sqlite3.Connection, offer_type: str) -> tuple[PriceModel, dict] 
     X_cal, X_te, y_cal, y_te = train_test_split(X_rest, y_rest, test_size=0.5, random_state=43)
 
     def fit_models(X_fit, y_fit) -> dict:
-        models = {"mid": _make_regressor(None), "low": _make_regressor(0.1), "high": _make_regressor(0.9)}
+        models = {"mid": _make_regressor(None, X_fit), "low": _make_regressor(0.1, X_fit),
+                  "high": _make_regressor(0.9, X_fit)}
         for m in models.values():
             m.fit(X_fit, y_fit)
         return models
@@ -301,7 +310,11 @@ def load_all(model_dir: Path) -> dict[str, PriceModel]:
 def train_all(conn: sqlite3.Connection, model_dir: Path) -> dict[str, PriceModel]:
     models = {}
     for offer_type in OFFER_TYPES:
-        result = train(conn, offer_type)
+        try:
+            result = train(conn, offer_type)
+        except Exception:  # a failed training must not take the whole app down
+            log.exception("Training des %s-Modells fehlgeschlagen", offer_type)
+            continue
         if result is None:
             continue
         model, oof = result

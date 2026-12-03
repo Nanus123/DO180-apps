@@ -92,3 +92,22 @@ def test_refresh_endpoint(client):
     stats = client.post("/api/admin/refresh", json={}).json()
     assert stats["sources"]["demo"]["stored"] > 0
     assert "rent" in stats["models"]
+
+
+def test_training_survives_empty_and_constant_columns():
+    """Real data without transit lookup: those columns are entirely empty."""
+    import numpy as np
+    from app.ml import price_model as pm
+
+    rng = np.random.default_rng(0)
+    records = []
+    for i in range(120):
+        area = float(rng.integers(40, 140))
+        records.append({"rooms": 3.5, "area_m2": area, "lat": 47.0 + i * 1e-3, "lon": 8.0, "canton": "ZH",
+                        "city": "Zürich" if i % 2 else "Bern", "features": ["balkon"], "transit_types": []})
+    X = pm.build_frame(records)
+    y = np.log(np.array([r["area_m2"] * 25 for r in records]))
+    assert X["transit_distance_m"].isna().all() and X["rooms"].nunique() == 1
+    for q in (None, 0.1, 0.9):
+        model = pm._make_regressor(q, X).fit(X, y)
+        assert np.isfinite(model.predict(X)).all()
