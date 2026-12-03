@@ -119,3 +119,36 @@ class FlatfoxSource(SourceAdapter):
             is_swap=True if item.get("is_swap") else None,
             published_at=item.get("published") or item.get("created"),
         )
+
+
+def _diagnose(pages: int = 5) -> None:
+    """`python -m app.sources.flatfox [pages]`: show why listings are kept or dropped."""
+    import sys
+    from collections import Counter
+
+    pages = int(sys.argv[1]) if len(sys.argv) > 1 else pages
+    counts: dict[str, Counter] = {k: Counter() for k in
+                                  ("object_category", "status", "offer_type", "reserved", "price", "parsed")}
+    created: list[str] = []
+    with httpx.Client(timeout=30, headers={"User-Agent": "Wohnkompass/1.0"}) as client:
+        url, params = f"{BASE_URL}/api/v1/public-listing/", {"limit": 100}
+        for _ in range(pages):
+            data = client.get(url, params=params).raise_for_status().json()
+            for item in data["results"]:
+                for key in ("object_category", "status", "offer_type", "reserved"):
+                    counts[key][str(item.get(key))] += 1
+                raw = FlatfoxSource.parse(item)
+                counts["parsed"]["ok" if raw else "dropped by parse()"] += 1
+                if raw:
+                    counts["price"]["has price" if raw.price else "NO price"] += 1
+                created.append(str(item.get("created"))[:4])
+            url, params = data.get("next"), None
+            if not url:
+                break
+    for key, counter in counts.items():
+        print(f"{key}: {dict(counter)}")
+    print("created (year):", dict(Counter(created)))
+
+
+if __name__ == "__main__":
+    _diagnose()
