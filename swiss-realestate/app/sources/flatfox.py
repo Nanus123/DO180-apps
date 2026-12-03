@@ -63,14 +63,21 @@ class FlatfoxSource(SourceAdapter):
         category = str(item.get("object_category") or "").upper()
         if category not in _RESIDENTIAL:
             return None  # parking spaces, commercial, …
+        if item.get("status") not in (None, "act"):
+            return None  # not an active listing
         offer = str(item.get("offer_type") or "RENT").upper()
         offer_type = "buy" if offer in {"SALE", "BUY"} else "rent"
         if offer_type == "rent":
-            price = _num(item.get("rent_gross")) or _num(item.get("price_display")) or _num(item.get("rent_net"))
+            net, charges = _num(item.get("rent_net")), _num(item.get("rent_charges"))
+            price = (_num(item.get("rent_gross"))
+                     or (net + charges if net and charges else None)
+                     or _num(item.get("price_display")) or net)
         else:
             price = _num(item.get("price_display")) or _num(item.get("rent_gross"))
 
         attributes = []
+        if item.get("is_furnished"):
+            attributes.append("furnished")
         for attr in item.get("attributes") or []:
             attributes.append(attr.get("name") if isinstance(attr, dict) else str(attr))
 
@@ -78,11 +85,8 @@ class FlatfoxSource(SourceAdapter):
         if url and url.startswith("/"):
             url = BASE_URL + url
 
-        image = item.get("cover_image")
-        if isinstance(image, dict):
-            image = image.get("url_thumb_m") or image.get("url_listing_search") or image.get("url")
-        if isinstance(image, str) and image.startswith("/"):
-            image = BASE_URL + image
+        # `cover_image` is only an image id in the public API; no image URL is derived from it.
+        image = None
 
         description = "\n".join(
             str(item.get(k)) for k in ("description_title", "description") if item.get(k)
@@ -107,5 +111,7 @@ class FlatfoxSource(SourceAdapter):
             url=url,
             image_url=image if isinstance(image, str) else None,
             is_temporary=bool(item.get("is_temporary")),
+            # Flatfox flags swaps itself; otherwise fall back to text detection.
+            is_swap=True if item.get("is_swap") else None,
             published_at=item.get("published") or item.get("created"),
         )

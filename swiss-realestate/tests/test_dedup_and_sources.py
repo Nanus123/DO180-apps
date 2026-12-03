@@ -72,3 +72,24 @@ def test_flatfox_parser():
     assert row["price"] == 2150 and row["canton"] == "ZH" and row["is_swap"] == 1
     assert json.loads(row["features"]) == ["balkon", "lift"]
     assert FlatfoxSource.parse({**item, "object_category": "PARK"}) is None
+
+
+def test_flatfox_real_record_shape():
+    """Fields as returned by the live API (listing 32751)."""
+    item = {
+        "pk": 32751, "slug": "4464-maisprach", "url": "/en/flat/4464-maisprach/32751/", "status": "act",
+        "offer_type": "RENT", "object_category": "HOUSE", "price_display": 4280, "rent_net": 4280,
+        "rent_charges": None, "rent_gross": None, "public_title": "4474 Maisprach",
+        "description": "Eigener Garten, Garage, Cheminéeöfen, Erstbezug.", "surface_living": 270,
+        "number_of_rooms": "7.0", "floor": None, "attributes": [{"name": "view"}, {"name": "parkingspace"}],
+        "is_furnished": True, "is_temporary": False, "is_swap": True, "street": None, "zipcode": 4464,
+        "city": "Maisprach", "latitude": 47.5205, "longitude": 7.8403, "year_built": None, "cover_image": 51209566,
+    }
+    row = enrichment.normalize(FlatfoxSource.parse(item))
+    assert row["price"] == 4280 and row["rooms"] == 7.0 and row["area_m2"] == 270
+    assert row["lat"] == 47.5205 and row["coords_approx"] == 0
+    print("canton inferred:", row["canton"])
+    assert row["is_swap"] == 1 and row["image_url"] is None
+    assert {"moebliert", "parkplatz", "garten"} <= set(json.loads(row["features"]))
+    assert FlatfoxSource.parse({**item, "status": "inactive"}) is None
+    assert FlatfoxSource.parse({**item, "rent_net": 3000, "rent_charges": 250})  .price == 3250
