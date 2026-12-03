@@ -284,3 +284,5 @@ dialog::backdrop { background: rgba(10, 14, 20, .55); }
 }
 @media (min-width: 981px) { .scrim { display: none !important; } }
 .row2 > label { display: block; min-width: 0; }
+.offer-switch { display: flex; }
+.offer-switch button { flex: 1; }

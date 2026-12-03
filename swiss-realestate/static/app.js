@@ -503,7 +503,7 @@
 
   async function setOffer(offer) {
     state.offer = offer;
-    $$('#offer-toggle button').forEach((b) => b.classList.toggle('active', b.dataset.offer === offer));
+    $$('[data-offer-group] button').forEach((b) => b.classList.toggle('active', b.dataset.offer === offer));
     form.price_min.value = '';
     form.price_max.value = '';
     setPriceInputs();
@@ -512,7 +512,9 @@
   }
 
   // ---------- events ----------
-  $$('#offer-toggle button').forEach((b) => b.addEventListener('click', () => setOffer(b.dataset.offer)));
+  $$('[data-offer-group] button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.offer !== state.offer) setOffer(b.dataset.offer);
+  }));
   $$('#est-offer button').forEach((b) => b.addEventListener('click', () => {
     state.estOffer = b.dataset.offer;
     $$('#est-offer button').forEach((x) => x.classList.toggle('active', x === b));
@@ -547,7 +549,7 @@
     const params = new URLSearchParams(location.search);
     if (params.get('offer_type') === 'buy') {
       state.offer = 'buy';
-      $$('#offer-toggle button').forEach((b) => b.classList.toggle('active', b.dataset.offer === 'buy'));
+      $$('[data-offer-group] button').forEach((b) => b.classList.toggle('active', b.dataset.offer === 'buy'));
     }
     setPriceInputs();
     try {

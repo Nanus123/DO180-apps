@@ -31,7 +31,7 @@
       <a class="tab" href="#schaetzen" data-view="estimate">Preis schätzen</a>
       <a class="tab" href="#modell" data-view="model">KI-Modell</a>
     </nav>
-    <div class="segmented" role="group" aria-label="Angebotsart" id="offer-toggle">
+    <div class="segmented" role="group" aria-label="Angebotsart" id="offer-toggle" data-offer-group>
       <button type="button" data-offer="rent" class="active">Mieten</button>
       <button type="button" data-offer="buy">Kaufen</button>
     </div>
@@ -46,6 +46,14 @@
       <div class="filters-head">
         <h2>Filter</h2>
         <button type="reset" class="link-btn" id="reset-filters">Zurücksetzen</button>
+      </div>
+
+      <div class="fgroup">
+        <span class="flabel">Angebot</span>
+        <div class="segmented offer-switch" role="group" aria-label="Mieten oder kaufen" data-offer-group>
+          <button type="button" data-offer="rent" class="active">Mieten</button>
+          <button type="button" data-offer="buy">Kaufen</button>
+        </div>
       </div>
 
       <div class="fgroup">
@@ -128,7 +136,7 @@
       </div>
 
       <div class="fgroup">
-        <span class="flabel">Angebot</span>
+        <span class="flabel">Weitere Optionen</span>
         <label class="switch">
           <span>Tauschwohnungen ausblenden<small id="swap-count"></small></span>
           <input type="checkbox" name="hide_swap" checked>
