@@ -255,7 +255,7 @@ export default function Portfolio() {
                     const trend = a.signals?.find((s) => s.name === "Long trend");
                     return (
                       <tr key={h.id} className={active?.id === h.id ? "selected" : ""} onClick={() => setSelected(h.id)}>
-                        <td><strong>{h.name || h.symbol}</strong><div className="muted small">{h.symbol || h.isin}{h.priced_at_cost && " · valued at cost"}{h.fx_missing && " · FX rate missing"}</div></td>
+                        <td><strong>{h.name || h.symbol}</strong><div className="muted small">{h.symbol || h.isin}{h.priced_at_cost && " · valued at cost"}{h.priced_at_statement && ` · tax value of ${day(h.as_of)}`}{h.fx_missing && " · FX rate missing"}</div></td>
                         <td className="right num">{h.quantity ?? "–"}</td>
                         <td className="right num">{num(h.price)}</td>
                         <td className="right num">{chf(h.value_chf)}</td>

@@ -34,9 +34,17 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
     )
     extras = {"investment_income": 0, "other_income": 0, "rental_value": 0, "property_maintenance": 0,
               "debt_interest": 0, "donations": 0, "medical_costs": 0, "other_deductions": 0, "wealth": 0,
-              "gross_salary": 0, "estimated_net": False, "childcare_records": 0}
+              "gross_salary": 0, "estimated_net": False, "carried_income": False, "childcare_records": 0}
 
-    for row in _year_rows(conn, "income", profile_id, year):
+    income = _year_rows(conn, "income", profile_id, year)
+    # For the running year, last year's dividends and interest are the best estimate until recorded.
+    if year >= date.today().year and not any(r["kind"] in ("dividend", "interest") for r in income):
+        previous = [r for r in _year_rows(conn, "income", profile_id, year - 1)
+                    if r["kind"] in ("dividend", "interest")]
+        extras["carried_income"] = bool(previous)
+        income += previous
+
+    for row in income:
         kind, gross, net = row["kind"] or "salary", row["gross"] or 0, row["net"] or 0
         if kind == "salary":
             if not net and gross:
@@ -77,10 +85,18 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
         extras["wealth"] += -abs(value) if kind == "debt" else value
     for holding in db.rows(conn, "holdings", profile_id):
         quote = conn.execute("SELECT price, currency FROM quotes WHERE symbol = ?", (holding["symbol"],)).fetchone()
-        price = quote["price"] if quote else holding["cost_price"]
-        rate = fx_to_chf(conn, (quote["currency"] if quote else holding["currency"]) or "CHF")
-        extras["wealth"] += (holding["quantity"] or 0) * (price or 0) * rate
+        extras["wealth"] += holding_value(conn, holding, quote)
     return person, extras
+
+
+def holding_value(conn, holding: dict, quote) -> float:
+    """CHF value: market price, else the official value from a tax statement, else purchase price."""
+    quantity = holding["quantity"] or 0
+    if quote:
+        return quantity * (quote["price"] or 0) * fx_to_chf(conn, quote["currency"] or "CHF")
+    if holding.get("statement_price"):
+        return quantity * holding["statement_price"]
+    return quantity * (holding["cost_price"] or 0) * fx_to_chf(conn, holding["currency"] or "CHF")
 
 
 def fx_to_chf(conn, currency: str) -> float:
@@ -124,7 +140,7 @@ def build(conn, profile_ids: list[int], year: int) -> tuple[Household, dict]:
             total = extras
         else:
             for key, value in extras.items():
-                total[key] = total[key] or value if key == "estimated_net" else total[key] + value
+                total[key] = total[key] or value if isinstance(value, bool) else total[key] + value
     facts = db.facts(conn, profile_ids[0])
     married = facts.get("civil_status") == "married"
     children = children_for(facts, year, total["childcare_records"])
@@ -139,6 +155,8 @@ def build(conn, profile_ids: list[int], year: int) -> tuple[Household, dict]:
     )
     meta = {
         "estimated_net": total["estimated_net"],
+        "carried_income": total["carried_income"],
+        "params_year": params.get(year)["year"],
         "gross_salary": total["gross_salary"],
         "single_filer_married": married and len(profile_ids) == 1,
         "years_available": sorted({r["year"] for pid in profile_ids for r in db.rows(conn, "income", pid) if r["year"]}

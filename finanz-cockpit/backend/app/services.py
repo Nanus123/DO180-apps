@@ -31,12 +31,14 @@ def holdings_view(conn, profile_id: int) -> list[dict]:
         rate = builder.fx_to_chf(conn, currency)
         price = quote["price"] if quote else None
         quantity, cost = holding["quantity"] or 0, holding["cost_price"]
-        value = quantity * (price if price is not None else cost or 0) * rate
+        value = builder.holding_value(conn, holding, quote)
         pl = quantity * (price - cost) * rate if price is not None and cost else None
         out.append({
             **holding, "price": price, "quote_currency": currency, "value_chf": round(value, 2),
-            "priced_at_cost": price is None,
-            "fx_missing": currency.upper() != "CHF" and rate == 1.0,
+            "priced_at_cost": price is None and not holding["statement_price"],
+            "priced_at_statement": price is None and bool(holding["statement_price"]),
+            "fx_missing": (currency.upper() != "CHF" and rate == 1.0
+                           and not (price is None and holding["statement_price"])),
             "pl_chf": None if pl is None else round(pl, 2),
             "pl_pct": None if pl is None else round(price / cost - 1, 4),
             "analysis": analysis,

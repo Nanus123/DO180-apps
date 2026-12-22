@@ -6,14 +6,6 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        response = c.post("/api/profiles", json={"name": "Test", "password": "secret-123"})
-        assert response.status_code == 200
-        yield c
-
-
 def wait_for(client, doc_id):
     for _ in range(100):
         doc = client.get(f"/api/documents/{doc_id}").json()

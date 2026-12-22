@@ -18,6 +18,7 @@ DOC_TYPES = {
     "securities_statement": "Securities / depot statement",
     "insurance_policy": "Insurance policy",
     "tax_document": "Tax document",
+    "tax_statement": "E-tax statement",
     "invoice": "Invoice / receipt",
     "other": "Other",
 }

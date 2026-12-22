@@ -22,6 +22,8 @@ RECORD_TABLES: dict[str, dict[str, type]] = {
     "holdings": {
         "isin": str, "symbol": str, "tv_symbol": str, "name": str, "quantity": float,
         "cost_price": float, "currency": str, "asset_class": str, "buy_date": str,
+        # From a tax statement: its date and the official value of one unit in CHF.
+        "as_of": str, "statement_price": float,
     },
     "insurances": {
         "kind": str, "provider": str, "premium_year": float, "franchise": float,
@@ -98,6 +100,11 @@ def init() -> None:
                 "document_id INTEGER, source TEXT NOT NULL DEFAULT 'manual', "
                 f"{col_sql}, created_at TEXT NOT NULL)"
             )
+            # Databases created by an earlier version get the newer columns.
+            present = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for name, typ in cols.items():
+                if name not in present:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {_SQL_TYPE[typ]}")
 
 
 def clean_record(table: str, data: dict) -> dict:

@@ -10,7 +10,7 @@ export const SCHEMAS = {
   },
   deductions: {
     title: "Deductions", defaults: { year, kind: "pillar3a" }, hint: "Tax-relevant payments for a year.",
-    fields: [["year", "Year", "int"], ["kind", "Type", "select", [["pillar3a", "Pillar 3a"], ["bvg_buyin", "Pension fund buy-in"], ["childcare", "Childcare"], ["commute", "Commuting"], ["education", "Further education"], ["donations", "Donations"], ["medical_costs", "Medical costs (self-paid)"], ["debt_interest", "Debt / mortgage interest"], ["property_maintenance", "Property maintenance"], ["rental_value", "Imputed rental value (Eigenmietwert)"], ["other_deductions", "Other"]]],
+    fields: [["year", "Year", "int"], ["kind", "Type", "select", [["pillar3a", "Pillar 3a"], ["bvg_buyin", "Pension fund buy-in"], ["childcare", "Childcare"], ["commute", "Commuting"], ["education", "Further education"], ["donations", "Donations"], ["medical_costs", "Medical costs (self-paid)"], ["debt_interest", "Debt / mortgage interest"], ["asset_management", "Securities management fees"], ["property_maintenance", "Property maintenance"], ["rental_value", "Imputed rental value (Eigenmietwert)"], ["other_deductions", "Other"]]],
       ["amount", "Amount", "money"], ["note", "Note", "text"]],
   },
   assets: {

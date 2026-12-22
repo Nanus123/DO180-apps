@@ -78,7 +78,7 @@ Leave `SEARXNG_URL` empty to switch web research off.
 
 | Page | What it does |
 |---|---|
-| Upload | PDF, screenshot or photo, Word, Excel, TXT, CSV, camt.053. Doubtful values are held for your review, and each import can be undone. |
+| Upload | PDF, e-tax statement, screenshot or photo, Word, Excel, TXT, CSV, camt.053, or a ZIP of these. Doubtful values are held for your review, and each import can be undone. |
 | My data | Manual entry and corrections. |
 | Overview, Cash flow | Net worth, spending by category, next actions, deadlines. |
 | Taxes | Federal, canton, Thalwil and church tax, ways to pay less, what-if sliders, withdrawal planning. |
@@ -89,6 +89,23 @@ Leave `SEARXNG_URL` empty to switch web research off.
 
 Good first uploads: Lohnausweis, pension certificate (Vorsorgeausweis), 3a statement, bank export
 (camt.053 or CSV), custody account statement, insurance policies.
+
+### Electronic tax statements (e-Steuerauszug)
+
+Upload the PDF or XML your bank provides. The figures come from the barcodes or XML, not from the
+language model: securities and balances with their tax value, dividends, interest, securities fees,
+loans and the withholding tax to reclaim.
+
+- Use the original file from the bank. A printed and re-scanned copy may not be readable.
+- A position you entered or updated after the statement date keeps your figures.
+- A security you have since sold stays listed until you delete it under Portfolio.
+
+### ZIP files
+
+A ZIP may hold folders and further ZIPs. Every file becomes its own document; you get a list of
+those that could not be read (unsupported type, password, too large). With many files the language
+model works through them one at a time, which can take hours on a laptop. Your filed tax return and
+assessments are held for review, because they repeat figures from your other documents.
 
 Taxes are calculated by code from the parameters in `backend/app/tax/params.py`, never by the
 language model.

@@ -71,7 +71,9 @@ export default function Taxes({ go }) {
         <Card><Empty title={`No salary recorded for ${data.year}`}>Upload your Lohnausweis or <button className="link" onClick={() => go("data")}>enter your income</button>.</Empty></Card>
       ) : (
         <>
-          <p className="muted small">{r.status}. An estimate, not an assessment.{data.meta.estimated_net && " Net salary was estimated from gross."}{data.joint && " Calculated jointly with your partner."}</p>
+          <p className="muted small">{r.status}. An estimate, not an assessment.{data.meta.estimated_net && " Net salary was estimated from gross."}{data.joint && " Calculated jointly with your partner."}
+            {data.meta.carried_income && ` Dividends and interest are taken from ${data.year - 1}.`}</p>
+          {data.meta.params_year !== data.year && <p className="note warning">There are no tax tables for {data.year}: the {data.meta.params_year} rates are used, so treat this as a rough figure.</p>}
           {data.meta.single_filer_married && <p className="note warning">You are married: link your partner's profile under Settings, otherwise joint tax is understated.</p>}
           <div className="grid four">
             <Stat accent label="Estimated total" value={chf(r.total)} sub={`about ${chf(r.total / 12)} per month`} />

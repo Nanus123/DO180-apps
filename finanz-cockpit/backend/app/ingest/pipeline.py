@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from .. import db, ollama
-from . import llm_extract
+from . import etax, llm_extract
 from .categorize import CATEGORIES, Categorizer
 from .extract import extract
 from .numbers import parse_date
@@ -55,11 +55,18 @@ def _process(document_id: int, model: str) -> None:
     with db.session() as conn:
         doc = dict(conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone())
     _update(document_id, status="processing", message="Reading the file")
+    warnings: list[str] = []
+    try:
+        xml = etax.read(Path(doc["path"]))
+        if xml is not None:
+            _process_statement(doc, *etax.parse(xml))
+            return
+    except etax.EtaxError as exc:
+        warnings.append(str(exc))
     text, method, images = extract(Path(doc["path"]))
     doc_type, score = classify(text, doc["filename"])
     _update(document_id, text=text[:400000], method=method, doc_type=doc_type)
 
-    warnings: list[str] = []
     rules = PARSERS[doc_type](text) if doc_type in PARSERS else {}
     warnings += rules.pop("warnings", [])
 
@@ -98,11 +105,60 @@ def _process(document_id: int, model: str) -> None:
     count = sum(len(v) for v in data.values())
     if not count:
         warnings.append("Nothing could be extracted automatically. The text is still available to the advisor.")
+    elif doc_type == "tax_document":
+        warnings.append("A tax return or assessment repeats figures from your other documents. "
+                        "Check for duplicates before adding them.")
+    _finish(doc, doc_type, text, data, warnings, known=used_model or doc_type in PARSERS)
+
+
+def _process_statement(doc: dict, records: dict, summary: dict) -> None:
+    """E-tax statements are structured data from the bank: no model, no guessing."""
+    data = {t: records.get(t) or [] for t in db.RECORD_TABLES}
+    text = etax.describe(records, summary)
+    _update(doc["id"], text=text[:400000], method="e-tax statement", doc_type="tax_statement")
+    warnings = _statement_checks(doc, data, summary)
+    if not any(data.values()):
+        warnings.append("The statement lists no accounts, securities or income.")
+    _finish(doc, "tax_statement", text, data, warnings, known=True)
+
+
+def _statement_checks(doc: dict, data: dict, summary: dict) -> list[str]:
+    """Reasons to let the user look before the figures reach the dashboards."""
+    year, warnings = summary["year"], []
+    if abs(summary["gross_revenue"] - summary["stated_gross_revenue"]) > 1:
+        warnings.append(f"Income read (CHF {summary['gross_revenue']:,.2f}) differs from the statement's own total "
+                        f"(CHF {summary['stated_gross_revenue']:,.2f}).")
+    if year < date.today().year - 1:
+        warnings.append(f"This statement is for {year}: positions and balances may be out of date.")
+    if summary["missing_isin"]:
+        warnings.append(f"{summary['missing_isin']} positions have no ISIN; check that they are not listed already.")
+    with db.session() as conn:
+        def others(table):
+            return [r for r in db.rows(conn, table, doc["profile_id"])
+                    if r["document_id"] != doc["id"] and r["source"] != "demo"]
+
+        unnamed = [h for h in others("holdings") if not h["isin"]]
+        if unnamed and data["holdings"]:
+            warnings.append(f"{len(unnamed)} holdings without ISIN are recorded and may be the same securities.")
+        names = {a["name"] for a in data["assets"]}
+        accounts = [a for a in others("assets") if a["kind"] == "account" and a["name"] not in names]
+        if accounts and any(a["kind"] == "account" for a in data["assets"]):
+            warnings.append("Other account balances are recorded (" + ", ".join(a["name"] or "unnamed" for a in
+                            accounts[:4]) + "). Check that none of them is an account in this statement.")
+        sources = {r["employer"] for r in data["income"]}
+        if data["income"] and any(r["year"] == year and r["kind"] in ("dividend", "interest")
+                                  and r["employer"] not in sources for r in others("income")):
+            warnings.append(f"Investment income for {year} is already recorded; it may be counted twice.")
+    return warnings
+
+
+def _finish(doc: dict, doc_type: str, text: str, data: dict, warnings: list[str], known: bool) -> None:
+    document_id = doc["id"]
+    count = sum(len(v) for v in data.values())
     _index(document_id, doc["profile_id"], text)
     _update(document_id, doc_type=doc_type, extracted=json.dumps(data), warnings=json.dumps(warnings))
 
-    confident = bool(count) and not warnings and (used_model or doc_type in PARSERS)
-    if confident:
+    if count and not warnings and known:
         summary = apply(document_id, data)
         _update(document_id, status="applied", message=summary)
     else:
@@ -155,6 +211,11 @@ def apply(document_id: int, data: dict) -> str:
                             if (table == "assets" and previous.get("as_of") and row.get("as_of")
                                     and previous["as_of"] > row["as_of"]):
                                 row = None                    # we already hold a newer balance
+                                break
+                            # A statement describes a past date: a position entered later is more current.
+                            if (table == "holdings" and row.get("as_of")
+                                    and (previous.get("as_of") or previous["created_at"][:10]) > row["as_of"]):
+                                row = None
                                 break
                             for keep in ("symbol", "tv_symbol", "cost_price", "buy_date", "asset_class"):
                                 if table == "holdings" and not row.get(keep):

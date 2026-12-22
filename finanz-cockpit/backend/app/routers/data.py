@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 from .. import auth, config, db, models
-from ..ingest import pipeline
+from ..ingest import archive, pipeline
 from ..ingest.categorize import CATEGORIES, Categorizer, normalise
 from ..ingest.extract import SUPPORTED
 from ..ingest.numbers import parse_date
@@ -127,13 +127,65 @@ def documents(pid: int = Depends(auth.current_profile)):
             "SELECT * FROM documents WHERE profile_id = ? ORDER BY id DESC", (pid,))]
 
 
+MAX_FILES_PER_UPLOAD = 300
+
+
+def _label(parts: tuple[str, ...]) -> str:
+    """A readable, harmless file name. Parent folders are kept because banks reuse file names."""
+    name = re.sub(r"[^\w.\- ()äöüÄÖÜéèà]", "_", " - ".join(parts[-3:]) or "upload")
+    suffix = Path(name).suffix
+    return name if len(name) <= 150 else name[:150 - len(suffix)] + suffix
+
+
+def _store(pid: int, name: str, raw: bytes, model: str) -> dict:
+    """Save one document and queue it for reading."""
+    digest = hashlib.sha256(raw).hexdigest()
+    with db.session() as conn:
+        if conn.execute("SELECT 1 FROM documents WHERE profile_id = ? AND sha256 = ?", (pid, digest)).fetchone():
+            return {"filename": name, "error": "Already uploaded."}
+    folder = config.UPLOAD_DIR / str(pid)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{secrets.token_hex(8)}{Path(name).suffix.lower()}"
+    path.write_bytes(raw)
+    with db.session() as conn:
+        document_id = conn.execute(
+            "INSERT INTO documents (profile_id, filename, path, sha256, status, created_at) "
+            "VALUES (?,?,?,?, 'queued', ?)", (pid, name, str(path), digest, db.now())).lastrowid
+    pipeline.executor.submit(pipeline.process, document_id, model)
+    return {"filename": name, "id": document_id}
+
+
+def _store_archive(pid: int, name: str, handle, model: str) -> list[dict]:
+    results, skipped = [], []
+    try:
+        for parts, content, problem in archive.walk(handle, config.MAX_UPLOAD_BYTES):
+            label = _label(parts)
+            if content is None:
+                skipped.append(f"{label} ({problem})")
+            elif Path(label).suffix.lower() not in SUPPORTED:
+                skipped.append(f"{label} (file type not supported)")
+            else:
+                results.append(_store(pid, label, content, model))
+    except archive.ArchiveError as exc:
+        results.append({"filename": name, "error": str(exc)})
+    if skipped:
+        more = f" and {len(skipped) - 8} more" if len(skipped) > 8 else ""
+        results.append({"filename": name, "error": f"{len(skipped)} not read: {', '.join(skipped[:8])}{more}."})
+    if not results:
+        results.append({"filename": name, "error": "The ZIP contains no files."})
+    return results
+
+
 @router.post("/documents")
 def upload(files: list[UploadFile], pid: int = Depends(auth.current_profile)):
     results = []
     model = _model(pid)
-    for file in files[:30]:
-        name = re.sub(r"[^\w.\- ()äöüÄÖÜéèà]", "_", Path(file.filename or "upload").name)[:150]
+    for file in files[:MAX_FILES_PER_UPLOAD]:
+        name = _label((Path(file.filename or "upload").name,))
         suffix = Path(name).suffix.lower()
+        if suffix == ".zip":
+            results += _store_archive(pid, name, file.file, model)
+            continue
         if suffix not in SUPPORTED:
             results.append({"filename": name, "error": f"File type {suffix or '?'} is not supported."})
             continue
@@ -141,22 +193,9 @@ def upload(files: list[UploadFile], pid: int = Depends(auth.current_profile)):
         if len(raw) > config.MAX_UPLOAD_BYTES:
             results.append({"filename": name, "error": "File is too large."})
             continue
-        digest = hashlib.sha256(raw).hexdigest()
-        with db.session() as conn:
-            if conn.execute("SELECT 1 FROM documents WHERE profile_id = ? AND sha256 = ?",
-                            (pid, digest)).fetchone():
-                results.append({"filename": name, "error": "Already uploaded."})
-                continue
-        folder = config.UPLOAD_DIR / str(pid)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{secrets.token_hex(8)}{suffix}"
-        path.write_bytes(raw)
-        with db.session() as conn:
-            document_id = conn.execute(
-                "INSERT INTO documents (profile_id, filename, path, sha256, status, created_at) "
-                "VALUES (?,?,?,?, 'queued', ?)", (pid, name, str(path), digest, db.now())).lastrowid
-        pipeline.executor.submit(pipeline.process, document_id, model)
-        results.append({"filename": name, "id": document_id})
+        results.append(_store(pid, name, raw, model))
+    if len(files) > MAX_FILES_PER_UPLOAD:
+        results.append({"filename": "upload", "error": f"Only the first {MAX_FILES_PER_UPLOAD} files were taken."})
     return results
 
 
