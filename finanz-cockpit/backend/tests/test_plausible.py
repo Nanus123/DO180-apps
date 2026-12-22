@@ -62,3 +62,16 @@ def test_bookings_the_model_sees_in_other_documents_are_dropped(client, monkeypa
     assert not result["extracted"]["transactions"]
     assert client.get("/api/records/transactions").json() == []
     client.delete(f"/api/documents/{doc['id']}")
+
+
+def test_diagnosis_names_no_securities_or_amounts(client):
+    from app import diagnose
+
+    row = client.post("/api/records/holdings", json={"isin": "CH0038863350", "name": "NESTLE N", "quantity": 7654321,
+                                                     "cost_price": 98.7}).json()
+    with db.session() as conn:
+        pid = conn.execute("SELECT profile_id FROM holdings WHERE id = ?", (row["id"],)).fetchone()[0]
+        text = "\n".join(diagnose.report(conn, pid))
+    client.delete(f"/api/records/holdings/{row['id']}")
+    assert "value 9 digits | quantity 7 digits | purchase price, 2 digits | from: manual" in text
+    assert not any(secret in text for secret in ("CH0038863350", "NESTLE", "7654321", "98.7"))
