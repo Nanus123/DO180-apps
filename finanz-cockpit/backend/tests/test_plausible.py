@@ -99,3 +99,15 @@ def test_table_layout_is_shown_without_its_contents():
     assert "['Anzahl', 'Bezeichnung', 'ISIN', 'Whg', 'Wert CHF']" in shown and "9'999.99" in shown
     assert "read by column headings: yes" in shown
     assert not any(secret in shown for secret in ("NESTLE", "Erika", "8'510", "CH0038863350", "4711"))
+
+
+@pytest.mark.parametrize("filename,text,expected", [
+    ("scan.pdf", "Steuererklärung 2025\nNettolohn gemäss Lohnausweis\nSteuerbares Einkommen\n"
+                 "Steuerbares Vermögen", "tax_document"),
+    ("Steuern - Steuererklärung 2025.pdf", "Lohnausweis Nettolohn Wertschriften ISIN", "tax_document"),
+    ("Steuererklärung 2025 - Lohnausweis.pdf", "Lohnausweis Bruttolohn total Nettolohn", "salary_certificate"),
+    ("lohn.pdf", "Lohnausweis Nettolohn. Bitte der Steuererklärung beilegen.", "salary_certificate"),
+    ("3a.pdf", "Säule 3a Bescheinigung für die Steuererklärung 2025", "pillar3a"),
+])
+def test_a_tax_return_is_not_a_salary_certificate(filename, text, expected):
+    assert classify(text, filename)[0] == expected

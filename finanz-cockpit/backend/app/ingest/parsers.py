@@ -44,9 +44,25 @@ INSURERS = ["CSS", "Helsana", "SWICA", "Sanitas", "Concordia", "Visana", "Assura
             "Vaudoise", "Swiss Life", "Smile", "GVZ"]
 
 
+def _is_tax_return(text: str, filename: str) -> bool:
+    """A tax return or assessment quotes every other document, so word counts cannot tell it apart."""
+    own = filename.split(" - ")[-1].lower()          # files from a ZIP carry their folder names too
+    if "lohnausweis" in own:
+        return False
+    if re.search(r"steuererkl|steuerrechnung|veranlagung|steuerentscheid", own):
+        return True
+    lowered = text.lower()
+    if "steuererklärung für natürliche personen" in lowered:
+        return True
+    totals = (re.search(r"steuerbare[sn]? einkommen", lowered) and re.search(r"steuerbare[sn]? vermögen", lowered))
+    return bool(totals and re.search(r"steuererkl|veranlagung|steuerrechnung", lowered))
+
+
 def classify(text: str, filename: str = "") -> tuple[str, int]:
     if _depot_header(text):
         return "securities_statement", 10
+    if _is_tax_return(text, filename):
+        return "tax_document", 20
     haystack = f"{filename}\n{text[:20000]}".lower()
     scores = {kind: sum(1 for w in words if w in haystack) for kind, words in _KEYWORDS.items()}
     if "lohnausweis" in haystack:
