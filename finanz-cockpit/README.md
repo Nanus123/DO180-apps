@@ -37,8 +37,8 @@ ollama pull bge-m3
 
 ### Which ~35B model
 
-This advice comes from web research in December 2026 and has not been tested on your hardware.
-Check the current tags on ollama.com before downloading.
+Sizes were checked on ollama.com on 22 December 2026. Speed and answer quality have not been
+tested on your hardware.
 
 | Your machine | Model | Notes |
 |---|---|---|
@@ -109,7 +109,8 @@ language model.
 - Building the image downloads software from Docker Hub, npm, Ubuntu and PyPI. No data of yours is
   involved.
 - Yahoo, TradingView and SIX are used through unofficial, undocumented endpoints. They can change or
-  refuse requests at any time, and are meant here for personal use.
+  refuse requests at any time, and are meant here for personal use. All three answered correctly on
+  22 December 2026.
 
 ## NVIDIA GPU
 
@@ -143,10 +144,8 @@ repository is public. `.gitignore` excludes `.env`, databases, uploads and backu
 
 Update `backend/app/tax/params.py` every January.
 
-- The **2027 federal tariff is provisional**: it is the 2026 tariff scaled for inflation. Replace it
-  with the ESTV table.
-- Values marked `verify` (commuting caps and work-expense lump sums) come from secondary sources.
-  Check them against the Zurich Wegleitung.
+- Federal values for 2026 and 2027 follow the tax law and the ESTV circular. Canton values were
+  checked against the Zurich Wegleitung 2026; Zurich adjusts its tariff every two years.
 - Thalwil's and the churches' tax multipliers can change every year.
 
 ## Development

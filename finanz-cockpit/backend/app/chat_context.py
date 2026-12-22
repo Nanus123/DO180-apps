@@ -74,7 +74,7 @@ def _holdings(holdings: list[dict]) -> list[str]:
         tv = h["external"].get("tradingview")
         if tv:
             parts.append(f"TradingView rating {tv.get('rating')}, P/E {tv.get('price_earnings_ttm')}, "
-                         f"dividend yield {tv.get('dividend_yield_recent')}")
+                         f"dividend yield in % {tv.get('dividends_yield_current')}")
         six = h["external"].get("six")
         if six:
             parts.append(f"SIX close {six.get('ClosingPrice')} {six.get('TradingBaseCurrency')}")

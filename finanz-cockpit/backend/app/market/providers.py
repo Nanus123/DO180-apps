@@ -62,7 +62,7 @@ _TV_MARKET = {"SIX": "switzerland", "XETR": "germany", "LSE": "uk", "EURONEXT": 
               "NASDAQ": "america", "NYSE": "america", "AMEX": "america"}
 TV_COLUMNS = ["close", "currency", "change", "Recommend.All", "Recommend.MA", "Recommend.Other", "RSI",
               "MACD.macd", "MACD.signal", "SMA50", "SMA200", "Volatility.M", "Perf.Y",
-              "price_earnings_ttm", "dividend_yield_recent", "market_cap_basic"]
+              "price_earnings_ttm", "dividends_yield_current", "market_cap_basic"]
 
 
 def tradingview_ticker(symbol: str, tv_symbol: str | None = None) -> str | None:

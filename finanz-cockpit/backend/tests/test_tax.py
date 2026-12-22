@@ -4,7 +4,8 @@ from app.tax import engine, optimizer, params
 from app.tax.engine import Household, Person
 
 
-@pytest.mark.parametrize("table", [params.DBG_SINGLE, params.DBG_MARRIED])
+@pytest.mark.parametrize("table", [params.DBG_SINGLE, params.DBG_MARRIED,
+                                   params.DBG_SINGLE_2027, params.DBG_MARRIED_2027])
 def test_federal_table_matches_the_cumulative_amounts_printed_in_the_law(table):
     for (threshold, base, per_100), (next_threshold, next_base, _) in zip(table, table[1:]):
         expected = base + (next_threshold - threshold) / 100 * per_100
@@ -23,6 +24,14 @@ def test_federal_values():
     assert engine.federal_table(100000, params.DBG_MARRIED) == pytest.approx(1561 + 51 * 5)
     assert engine.federal_table(15199, params.DBG_SINGLE) == 0
     assert engine.federal_table(1_000_000, params.DBG_SINGLE) == pytest.approx(115000)
+
+
+def test_federal_2027_matches_the_estv_circular():
+    federal = params.get(2027)["federal"]
+    assert engine.federal_table(15299, federal["tariff_single"]) == 0
+    assert engine.federal_table(58300, federal["tariff_single"]) == pytest.approx(615.35)
+    assert engine.federal_table(95400, federal["tariff_married"]) == pytest.approx(1569)
+    assert (federal["per_child_tax_credit"], federal["childcare_max"], federal["education_max"]) == (264, 25900, 13100)
 
 
 def single(**kw):

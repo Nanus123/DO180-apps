@@ -96,7 +96,7 @@ function Detail({ holding, onPrices }) {
             ))}
           </div>
           <div className="row wrap">{a.signals.map((s) => <Badge key={s.name} tone={TONE[s.tone]}>{s.text}</Badge>)}</div>
-          {tv && <p className="small">TradingView: <Badge tone={tvTone(tv.rating)}>{tv.rating || "no rating"}</Badge> P/E {num(tv.price_earnings_ttm)} · dividend yield {tv.dividend_yield_recent != null ? `${num(tv.dividend_yield_recent)}%` : "–"}</p>}
+          {tv && <p className="small">TradingView: <Badge tone={tvTone(tv.rating)}>{tv.rating || "no rating"}</Badge> P/E {num(tv.price_earnings_ttm)} · dividend yield {tv.dividends_yield_current != null ? `${num(tv.dividends_yield_current)}%` : "–"}</p>}
           {six && <p className="small">SIX closing price: <strong>{num(six.ClosingPrice)} {six.TradingBaseCurrency}</strong></p>}
           {forecast && (forecast.available ? (
             <p className="note">Expected move over the next month: about <strong>±{pct(forecast.expected_monthly_move)}</strong> (annualised volatility {pct(forecast.forecast_annual_volatility)}).
