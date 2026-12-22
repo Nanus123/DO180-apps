@@ -72,7 +72,8 @@ def _process(document_id: int, model: str) -> None:
 
     used_model = False
     model_data: dict = {}
-    structured_export = bool(rules.get("transactions")) and method in ("text", "excel")
+    exact = bool(rules.pop("structured", False) or rules.get("transactions"))
+    structured_export = exact and method in ("text", "excel")
     if model and not structured_export:
         _update(document_id, message=f"Analysing with {model}")
         try:
@@ -212,6 +213,8 @@ def apply(document_id: int, data: dict) -> str:
                         row["category"] = categorizer.categorize(row.get("description") or "", row["amount"])
                 else:
                     identity = _IDENTITY[table]
+                    if table == "holdings" and not row.get("isin") and row.get("symbol"):
+                        identity = ("symbol",)
                     if all(row.get(c) not in (None, "") for c in identity[:1]):
                         where = " AND ".join(f"ifnull({c},'') = ifnull(?,'')" for c in identity)
                         old = conn.execute(
@@ -229,7 +232,8 @@ def apply(document_id: int, data: dict) -> str:
                                     and (previous.get("as_of") or previous["created_at"][:10]) > row["as_of"]):
                                 row = None
                                 break
-                            for keep in ("symbol", "tv_symbol", "cost_price", "buy_date", "asset_class"):
+                            for keep in ("symbol", "tv_symbol", "cost_price", "buy_date", "asset_class",
+                                         "statement_price", "quotation"):
                                 if table == "holdings" and not row.get(keep):
                                     row[keep] = previous.get(keep)
                             replaced.append({"table": table, "row": previous})

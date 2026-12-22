@@ -100,7 +100,7 @@ export default function Documents() {
            onDrop={(e) => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
         <UploadCloud size={40} />
         <strong>{busy ? "Uploading…" : "Drag files here or click to choose"}</strong>
-        <span className="muted">PDF, e-tax statements (e-Steuerauszug), screenshots, Word, Excel, TXT, CSV, camt.053 XML, or a ZIP of these</span>
+        <span className="muted">PDF, e-tax statements (e-Steuerauszug), screenshots, Word, Excel, TXT, CSV (bank or depot export), camt.053 XML, or a ZIP of these</span>
         <input ref={input} type="file" multiple hidden accept=".zip,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.docx,.xlsx,.txt,.csv,.md,.xml,.json"
                onChange={(e) => { upload(e.target.files); e.target.value = ""; }} />
       </div>

@@ -45,6 +45,8 @@ INSURERS = ["CSS", "Helsana", "SWICA", "Sanitas", "Concordia", "Visana", "Assura
 
 
 def classify(text: str, filename: str = "") -> tuple[str, int]:
+    if _depot_header(text):
+        return "securities_statement", 10
     haystack = f"{filename}\n{text[:20000]}".lower()
     scores = {kind: sum(1 for w in words if w in haystack) for kind, words in _KEYWORDS.items()}
     if "lohnausweis" in haystack:
@@ -277,7 +279,124 @@ def isin_valid(isin: str) -> bool:
     return total % 10 == 0
 
 
+# --- depot exports (CSV / Excel) ----------------------------------------------
+
+_DEPOT_COLS = {
+    "quantity": {"anzahl", "anzahl nominal", "anzahl nom", "anzahl stück", "anzahl nennwert", "anzahl betrag",
+                 "stück", "stk", "stück nominal", "stückzahl", "menge", "bestand", "nominal", "quantity", "qty",
+                 "quantity nominal", "units", "shares", "quantité", "quantité nominal", "nombre"},
+    "name": {"bezeichnung", "titel", "titelbezeichnung", "wertschrift", "wertpapier", "beschreibung",
+             "valorbezeichnung", "name", "instrument", "produkt", "produktname", "anlage", "security",
+             "security name", "description", "désignation", "libellé", "titre"},
+    "currency": {"währung", "whg", "whrg", "wrg", "wg", "currency", "ccy", "monnaie", "devise",
+                 "handelswährung", "kurswährung", "titelwährung"},
+    "symbol": {"symbol", "ticker"},
+    "kind": {"anlagekategorie", "anlageklasse", "kategorie", "instrumententyp", "titelart", "typ", "art",
+             "asset class", "type"},
+}
+# Columns that only a list of trades has. Adding those rows up would invent positions.
+_TRADE_COLS = {"datum", "date", "handelsdatum", "trade date", "abschlussdatum", "valuta", "valutadatum",
+               "buchungsdatum", "transaktion", "transaktionen", "transaktionstyp", "transaction",
+               "transaction type", "buchungsart", "auftragsart", "order type"}
+
+
+def _depot_cell(cell: str) -> str:
+    cell = cell.strip().strip('"').lower().replace("ø", "avg ")
+    return re.sub(r"\s+", " ", re.sub(r"[()\[\].:*_/\-]+", " ", cell)).strip()
+
+
+def _depot_columns(names: list[str]) -> dict[str, int]:
+    columns = {}
+    for i, name in enumerate(names):
+        for key, words in _DEPOT_COLS.items():
+            if name in words:
+                columns.setdefault(key, i)
+        if name.startswith("isin"):
+            columns.setdefault("isin", i)
+        elif re.search(r"einstandskurs|einstandspreis|kaufkurs|cost price|purchase price|average price|unit cost|"
+                       r"prix de revient|cours d.achat", name):
+            columns.setdefault("cost_chf" if "chf" in name else "cost", i)
+        elif ("chf" in name and re.search(r"wert|value|valeur|total", name)
+              and not re.search(r"einstand|kauf|anschaff|cost|purchase|erfolg|gewinn|verlust|p l|%|änderung", name)):
+            columns.setdefault("value_chf", i)
+    return columns
+
+
+def _depot_header(text: str) -> tuple[int, str, list[str]] | None:
+    """The heading row of a table of securities: a quantity plus something naming the security."""
+    for index, line in enumerate(text.splitlines()[:40]):
+        for delimiter in (";", "\t", ","):
+            names = [_depot_cell(c) for c in next(csv.reader([line], delimiter=delimiter), [])]
+            columns = _depot_columns(names)
+            if "quantity" in columns and columns.keys() & {"isin", "symbol", "name"} \
+                    and columns.keys() & {"isin", "symbol", "currency", "value_chf"}:
+                return index, delimiter, names
+    return None
+
+
+def _asset_class(label: str) -> str:
+    for asset_class, words in (("fund", r"fonds|fund|etf"), ("bond", r"oblig|bond|anleih"),
+                               ("equity", r"aktie|action|share|equit"), ("commodity", r"rohstoff|edelmetall|gold"),
+                               ("crypto", r"krypto|crypto"), ("real_estate", r"immobil|real estate")):
+        if re.search(words, label, re.I):
+            return asset_class
+    return ""
+
+
+def parse_depot_csv(text: str) -> list[dict]:
+    """Positions from a depot export. Lists of trades are not positions and yield nothing."""
+    header = _depot_header(text)
+    if not header or _TRADE_COLS & set(header[2]):
+        return []
+    start, delimiter, names = header
+    columns = _depot_columns(names)
+    lines = text.splitlines()
+    dated = [parse_date(d) for d in re.findall(r"\b\d{1,2}\.\d{1,2}\.20\d\d\b", "\n".join(lines[:start]))]
+    as_of = max((d for d in dated if d and d <= date.today().isoformat()), default=date.today().isoformat())
+
+    positions: dict[str, dict] = {}
+    for row in csv.reader(io.StringIO("\n".join(lines[start + 1:])), delimiter=delimiter):
+        def cell(key):
+            i = columns.get(key)
+            return row[i].strip() if i is not None and i < len(row) else ""
+
+        quantity = parse_amount(cell("quantity").rstrip("%"))
+        isin = next((found for value in [cell("isin"), *row] for found in _ISIN.findall(value.upper())
+                     if isin_valid(found)), "")
+        symbol = cell("symbol").upper()
+        if not quantity or not (isin or symbol):
+            continue                                   # totals, cash and section headings
+        currency = re.search(r"\b[A-Z]{3}\b", cell("currency").upper())
+        currency = currency.group(0) if currency else "CHF"
+        cost_text = cell("cost") or (cell("cost_chf") if currency == "CHF" else "")
+        position = positions.setdefault(isin or symbol, {
+            "isin": isin, "symbol": "" if isin else symbol, "name": (cell("name") or symbol or isin)[:80],
+            "quantity": 0.0, "currency": currency, "asset_class": _asset_class(cell("kind")),
+            "quotation": "", "as_of": as_of, "_chf": 0.0, "_cost": 0.0, "_costed": 0.0})
+        position["quantity"] += quantity               # the same title can be listed per custody account
+        position["_chf"] += parse_amount(cell("value_chf")) or 0.0
+        cost = parse_amount(cost_text.rstrip("% "))
+        if cost:
+            position["_cost"] += cost * quantity
+            position["_costed"] += quantity
+        if cost_text.endswith("%") or any(c.strip().endswith("%") and names[i] in ("kurs", "price", "cours")
+                                          for i, c in enumerate(row) if i < len(names)):
+            position["quotation"] = "percent"
+    for position in positions.values():
+        chf, cost, costed = position.pop("_chf"), position.pop("_cost"), position.pop("_costed")
+        position["statement_price"] = round(chf / position["quantity"], 6) if chf else None
+        position["cost_price"] = round(cost / costed, 6) if costed else None
+    return list(positions.values())
+
+
 def securities_statement(text: str) -> dict:
+    exported = parse_depot_csv(text)
+    if exported:
+        return {"holdings": exported, "warnings": [], "structured": True}
+    header = _depot_header(text)
+    if header and _TRADE_COLS & set(header[2]):
+        return {"holdings": [], "warnings": ["This looks like a list of trades, not of current positions. "
+                                             "Export the depot overview instead."]}
     holdings, seen = [], set()
     lines = text.splitlines()
     for i, line in enumerate(lines):

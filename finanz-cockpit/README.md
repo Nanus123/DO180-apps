@@ -104,6 +104,13 @@ loans and the withholding tax to reclaim.
 - Bonds counted in percent keep the statement's value; no market price is applied to them.
 - Built against eCH-0196 2.2.0 and tested with made-up statements, not yet with one from a real bank.
 
+### Depot exports (CSV or Excel)
+
+Upload the list of your current positions from e-banking. The app finds the columns by their
+headings: a quantity, plus ISIN (or ticker). Name, currency, purchase price, category and value in
+CHF are used when present. A list of trades is not accepted, because adding it up could invent
+positions. Positions you have since sold stay listed until you delete them under Portfolio.
+
 ### ZIP files
 
 A ZIP may hold folders and further ZIPs. Every file becomes its own document; you get a list of
