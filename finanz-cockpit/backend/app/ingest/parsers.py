@@ -207,6 +207,102 @@ def parse_camt(text: str) -> tuple[list[dict], dict | None]:
     return transactions, balance
 
 
+# PDF statements: date, text, amount, then often a value date and the running balance.
+_DATED_LINE = re.compile(r"^\s*(\d{1,2}\.\d{1,2}\.(?:20)?\d\d)\s+(.*)$")
+_MONEY = re.compile(r"-?(?:\d{1,3}(?:['’]\d{3})+|\d+)\.\d\d-?")
+_OPENING = re.compile(r"saldovortrag|saldo ?vortrag|anfangssaldo|alter saldo", re.I)
+_CLOSING = re.compile(r"schlusssaldo|endsaldo|neuer saldo|saldo per|saldo am|saldo zu ihren", re.I)
+_SURE_CREDIT = re.compile(r"gutschrift|zahlungseingang|auftraggeber|salär|dividende|rückvergütung", re.I)
+_SURE_DEBIT = re.compile(r"debit ?card|karte|e-?banking|dauerauftrag|\blsv\b|lastschrift|belastung|bancomat|"
+                         r"bargeldbezug|einkauf", re.I)
+
+
+def _statement_lines(text: str) -> tuple[list[dict], float | None, float | None]:
+    """(bookings, opening balance, closing balance). Amounts are unsigned unless printed negative."""
+    bookings, opening, closing = [], None, None
+    for line in text.splitlines():
+        money = _MONEY.findall(line)
+        if money and _OPENING.search(line):
+            opening = parse_amount(money[-1]) if opening is None else opening
+            continue
+        if money and _CLOSING.search(line):
+            closing = parse_amount(money[-1])
+            continue
+        dated = _DATED_LINE.match(line)
+        if not dated or dated.group(2).lower().startswith("total"):
+            continue
+        words, amounts = dated.group(2).split(), []
+        while words and re.fullmatch(rf"{_MONEY.pattern}|\d{{1,2}}\.\d{{1,2}}\.(?:20)?\d\d|[¹²³*]+|CHF", words[-1]):
+            word = words.pop()
+            if _MONEY.fullmatch(word):
+                amounts.insert(0, word)
+        if not amounts or not words:
+            continue
+        booked, balance = amounts[-2:] if len(amounts) > 1 else (amounts[0], None)
+        words += amounts[:-2]
+        amount = parse_amount(booked)
+        bookings.append({"date": parse_date(dated.group(1)), "description": " ".join(words).rstrip(" ¹²³*"),
+                         "amount": abs(amount), "sign": -1 if amount < 0 else 0,
+                         "balance": None if balance is None else parse_amount(balance)})
+    return bookings, opening, closing
+
+
+def _solve(group: list[dict], change: float) -> list[int] | None:
+    """The one choice of signs for these bookings that explains the change of balance."""
+    if len(group) > 16:
+        return None
+    found = None
+    for mask in range(2 ** len(group)):
+        signs = [1 if mask >> i & 1 else -1 for i in range(len(group))]
+        if any(b["sign"] < 0 < s for b, s in zip(group, signs)):
+            continue
+        if abs(sum(s * b["amount"] for s, b in zip(signs, group)) - change) < 0.005:
+            if found:
+                return None                      # ambiguous
+            found = signs
+    return found
+
+
+def _by_balance(bookings: list[dict], opening: float | None, closing: float | None) -> dict[int, int]:
+    """position -> sign, for bookings in chronological order."""
+    solved, group, before = {}, [], opening
+    for position, booking in enumerate(bookings):
+        group.append(position)
+        after = booking["balance"]
+        if after is None and position == len(bookings) - 1:
+            after = closing
+        if after is None:
+            continue
+        if before is not None and (signs := _solve([bookings[i] for i in group], after - before)):
+            solved.update(zip(group, signs))
+        before, group = after, []
+    return solved
+
+
+def parse_pdf_statement(text: str) -> tuple[list[dict], float | None, int, int]:
+    """(transactions, latest balance, signs proven by balances, signs that are only a guess)."""
+    bookings, opening, closing = _statement_lines(text)
+    if not bookings:
+        return [], closing, 0, 0
+    # Banks list oldest or newest first: keep the order in which the balances add up.
+    orders = [bookings, bookings[::-1]]
+    if bookings[0]["date"] > bookings[-1]["date"]:
+        orders.reverse()
+    ordered, solved = max(((o, _by_balance(o, opening, closing)) for o in orders), key=lambda x: len(x[1]))
+    transactions, guessed = [], 0
+    for position, booking in enumerate(ordered):
+        sign = solved.get(position) or booking["sign"]
+        if not sign:
+            credit = _SURE_CREDIT.search(booking["description"])
+            sign = 1 if credit else -1
+            guessed += 0 if credit or _SURE_DEBIT.search(booking["description"]) else 1
+        transactions.append({"date": booking["date"], "description": booking["description"],
+                             "amount": round(sign * booking["amount"], 2)})
+    latest = closing if closing is not None else next(
+        (b["balance"] for b in reversed(ordered) if b["balance"] is not None), None)
+    return transactions, latest, len(solved), guessed
+
+
 def bank_statement(text: str) -> dict:
     out = {"transactions": [], "assets": [], "warnings": []}
     if "BkToCstmrStmt" in text[:3000]:
@@ -215,21 +311,19 @@ def bank_statement(text: str) -> dict:
             out["assets"].append(balance)
         return out
     out["transactions"] = parse_bank_csv(text)
+    balance = None
     if not out["transactions"]:
-        # PDF statements: "01.03.2026  Text ...  -123.45" lines.
-        pattern = re.compile(r"^\s*(\d{1,2}\.\d{1,2}\.\d{2,4})\s+(.+?)\s+(-?[\d'’]+\.\d{2}-?)(?:\s+-?[\d'’]+\.\d{2})?\s*$")
-        for line in text.splitlines():
-            m = pattern.match(line)
-            if m:
-                amount = parse_amount(m.group(3))
-                out["transactions"].append({"date": parse_date(m.group(1)), "description": m.group(2).strip(),
-                                            "amount": amount})
-        if out["transactions"]:
-            out["warnings"].append("Check the sign of each amount: PDF statements do not always mark debits.")
-    balance = amount_after(text, r"schlusssaldo", r"saldo per", r"endsaldo", r"neuer saldo")
+        out["transactions"], balance, proven, guessed = parse_pdf_statement(text)
+        if guessed:
+            out["warnings"].append(f"For {guessed} bookings it is not clear whether money came in or went out; "
+                                   "check their signs.")
+        out["reconciled"] = bool(proven) and not guessed
+    if balance is None:
+        balance = amount_after(text, r"schlusssaldo", r"saldo per", r"endsaldo", r"neuer saldo")
     if balance is not None:
-        out["assets"].append({"kind": "account", "name": "Bank account", "value": balance,
-                              "as_of": document_date(text)})
+        iban = re.search(r"\bCH\d{2}(?: ?[0-9A-Z]{4}){4} ?[0-9A-Z]\b", text)
+        name = f"Account …{iban.group(0).replace(' ', '')[-4:]}" if iban else "Bank account"
+        out["assets"].append({"kind": "account", "name": name, "value": balance, "as_of": document_date(text)})
     return out
 
 

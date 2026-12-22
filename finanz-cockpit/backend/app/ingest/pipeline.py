@@ -87,7 +87,8 @@ def _process(document_id: int, model: str) -> None:
     used_model = False
     model_data: dict = {}
     exact = bool(rules.pop("structured", False) or rules.get("transactions"))
-    structured_export = exact and method in ("text", "excel")
+    # A PDF statement whose balances add up needs no second opinion either.
+    structured_export = exact and method in ("text", "excel") or bool(rules.pop("reconciled", False))
     if model and not structured_export:
         _update(document_id, message=f"Analysing with {model}")
         try:
