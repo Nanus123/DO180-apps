@@ -219,7 +219,8 @@ def parse(xml: bytes) -> tuple[dict, dict]:
         name = (security.get("securityName") or isin or security.get("valorNumber") or "Security")[:80]
         key = isin or f"{name}/{security.get('valorNumber')}"
         row = positions.setdefault(key, {
-            "isin": isin, "name": name, "symbol": "", "quantity": 0.0, "_chf": 0.0,
+            "isin": isin, "valor": security.get("valorNumber") or "", "name": name, "symbol": "",
+            "quantity": 0.0, "_chf": 0.0,
             "currency": security.get("currency") or "CHF",
             # Bonds are often counted as a face amount with a price in percent.
             "quotation": "percent" if value.get("quotationType") == "PERCENT" else "",

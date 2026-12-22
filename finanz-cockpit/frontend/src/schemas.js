@@ -22,7 +22,7 @@ export const SCHEMAS = {
   holdings: {
     title: "Holdings", defaults: { currency: "CHF", asset_class: "equity" },
     hint: "SIX tickers end in .SW (NESN.SW). With only an ISIN, “Refresh prices” looks up the ticker.",
-    fields: [["name", "Name", "text"], ["symbol", "Ticker", "text"], ["isin", "ISIN", "text"], ["quantity", "Quantity", "number"], ["cost_price", "Avg. purchase price", "number"], ["currency", "Currency", "text"],
+    fields: [["name", "Name", "text"], ["symbol", "Ticker", "text"], ["isin", "ISIN", "text"], ["valor", "Valor number", "text"], ["quantity", "Quantity", "number"], ["cost_price", "Avg. purchase price", "number"], ["currency", "Currency", "text"],
       ["asset_class", "Class", "select", [["equity", "Equity"], ["bond", "Bond"], ["fund", "Fund"], ["real_estate", "Real estate"], ["commodity", "Commodity"], ["crypto", "Crypto"], ["other", "Other"]]], ["tv_symbol", "TradingView symbol (optional)", "text"]],
   },
   insurances: {

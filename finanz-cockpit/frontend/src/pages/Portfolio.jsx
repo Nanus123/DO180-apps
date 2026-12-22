@@ -234,7 +234,7 @@ export default function Portfolio() {
   return (
     <Page title="Portfolio" subtitle="Your securities with technical data"
           actions={<button className="primary" onClick={refresh} disabled={busy || data.offline}><RefreshCw size={15} className={busy ? "spin" : ""} /> {data.offline ? "Offline mode" : "Refresh prices"}</button>}>
-      <p className="muted small">Refreshing sends only ticker symbols and ISINs to Yahoo Finance, TradingView and SIX. Amounts and names never leave this computer.</p>
+      <p className="muted small">Refreshing sends only ticker symbols, ISINs and Valor numbers to Yahoo Finance, TradingView and SIX. Amounts and names never leave this computer.</p>
       {messages.map((m) => <p key={m} className="note warning">{m}</p>)}
       {data.holdings.length > 0 && (
         <>
@@ -255,7 +255,7 @@ export default function Portfolio() {
                     const trend = a.signals?.find((s) => s.name === "Long trend");
                     return (
                       <tr key={h.id} className={active?.id === h.id ? "selected" : ""} onClick={() => setSelected(h.id)}>
-                        <td><strong>{h.name || h.symbol}</strong><div className="muted small">{h.symbol || h.isin}{h.priced_at_cost && " · valued at cost"}{h.priced_at_statement && ` · bank value of ${day(h.as_of)}`}{h.fx_missing && " · FX rate missing"}{h.quote_rejected && " · market price ignored, it does not fit"}</div></td>
+                        <td><strong>{h.name || h.symbol}</strong><div className="muted small">{h.symbol || h.isin || (h.valor && `Valor ${h.valor}`)}{h.priced_at_cost && " · valued at cost"}{h.priced_at_statement && ` · bank value of ${day(h.as_of)}`}{h.fx_missing && " · FX rate missing"}{h.quote_rejected && " · market price ignored, it does not fit"}</div></td>
                         <td className="right num">{h.quantity ?? "–"}</td>
                         <td className="right num">{num(h.price)}</td>
                         <td className="right num">{chf(h.value_chf)}</td>

@@ -283,7 +283,7 @@ def isin_valid(isin: str) -> bool:
 # --- depot exports (CSV / Excel) ----------------------------------------------
 
 _DEPOT_COLS = {
-    "quantity": {"anzahl", "anzahl nominal", "anzahl nom", "anzahl stück", "anzahl nennwert", "anzahl betrag",
+    "quantity": {"anz nom", "anz", "anzahl", "anzahl nominal", "anzahl nom", "anzahl stück", "anzahl nennwert", "anzahl betrag",
                  "stück", "stk", "stück nominal", "stückzahl", "menge", "bestand", "nominal", "quantity", "qty",
                  "quantity nominal", "units", "shares", "quantité", "quantité nominal", "nombre"},
     "name": {"bezeichnung", "titel", "titelbezeichnung", "wertschrift", "wertpapier", "beschreibung",
@@ -292,6 +292,8 @@ _DEPOT_COLS = {
     "currency": {"währung", "whg", "whrg", "wrg", "wg", "currency", "ccy", "monnaie", "devise",
                  "handelswährung", "kurswährung", "titelwährung"},
     "symbol": {"symbol", "ticker"},
+    "valor": {"valor", "valoren", "valorennummer", "valorennr", "valorennummer iban", "valoren nr", "valor nr"},
+    "fx": {"devisenkurs", "wechselkurs", "fx rate", "exchange rate", "cours de change"},
     "price": {"kurs", "aktueller kurs", "marktkurs", "kurswert pro stück", "price", "last price", "market price",
               "cours"},
     "kind": {"anlagekategorie", "anlageklasse", "kategorie", "instrumententyp", "titelart", "typ", "art",
@@ -308,12 +310,19 @@ def _depot_cell(cell: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[()\[\].:*_/\-]+", " ", cell)).strip()
 
 
+_IBAN = re.compile(r"^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$")
+
+
 def _depot_columns(names: list[str]) -> dict[str, int]:
     columns = {}
     for i, name in enumerate(names):
         for key, words in _DEPOT_COLS.items():
             if name in words:
                 columns.setdefault(key, i)
+        if name.startswith("valor "):                  # "Valor/IBAN/..."
+            columns.setdefault("valor", i)
+        if name in _DEPOT_COLS["quantity"] and columns["quantity"] != i:
+            columns.setdefault("unit", i)              # a repeated heading: pieces or a currency
         if name.startswith("isin"):
             columns.setdefault("isin", i)
         elif re.search(r"einstandskurs|einstandspreis|kaufkurs|cost price|purchase price|average price|unit cost|"
@@ -322,6 +331,8 @@ def _depot_columns(names: list[str]) -> dict[str, int]:
         elif ("chf" in name and re.search(r"wert|value|valeur|total", name)
               and not re.search(r"einstand|kauf|anschaff|cost|purchase|erfolg|gewinn|verlust|p l|%|änderung", name)):
             columns.setdefault("value_chf", i)
+        elif re.match(r"(marktwert|kurswert|verkehrswert|market value)", name):
+            columns[f"value_{i}"] = i                  # often twice: security currency, then base
     return columns
 
 
@@ -331,8 +342,8 @@ def _depot_header(text: str) -> tuple[int, str, list[str]] | None:
         for delimiter in (";", "\t", ","):
             names = [_depot_cell(c) for c in next(csv.reader([line], delimiter=delimiter), [])]
             columns = _depot_columns(names)
-            if "quantity" in columns and columns.keys() & {"isin", "symbol", "name"} \
-                    and columns.keys() & {"isin", "symbol", "currency", "value_chf"}:
+            if "quantity" in columns and columns.keys() & {"isin", "symbol", "valor", "name"} \
+                    and columns.keys() & {"isin", "symbol", "valor", "currency", "value_chf"}:
                 return index, delimiter, names
     return None
 
@@ -346,11 +357,31 @@ def _asset_class(label: str) -> str:
     return ""
 
 
-def parse_depot_csv(text: str) -> list[dict]:
-    """Positions from a depot export. Lists of trades are not positions and yield nothing."""
+def _is_trade_list(names: list[str]) -> bool:
+    """A position list may carry a date; a list of trades has a booking type, or a date and no market value."""
+    kinds = {"transaktion", "transaktionen", "transaktionstyp", "transaction", "transaction type",
+             "buchungsart", "auftragsart", "order type"}
+    valued = any(re.search(r"marktwert|kurswert|verkehrswert|market value|wert.*chf", n) for n in names)
+    return bool(kinds & set(names)) or bool(_TRADE_COLS & set(names)) and not valued
+
+
+def _base_value(values: list[float], columns: dict, cell, quantity: float, currency: str, percent: bool) -> float:
+    """Of several market value columns, the one in francs."""
+    if not values:
+        return 0.0
+    price = parse_amount(cell("price").rstrip("% ")) or 0.0
+    fx = 1.0 if currency == "CHF" else parse_amount(cell("fx")) or 0.0
+    if price and fx:
+        expected = quantity * price * fx / (100 if percent else 1)
+        return min(values, key=lambda v: abs(v - expected))
+    return values[-1]
+
+
+def parse_depot(text: str) -> tuple[list[dict], list[dict]]:
+    """(positions, accounts) of a depot export. Lists of trades yield nothing."""
     header = _depot_header(text)
-    if not header or _TRADE_COLS & set(header[2]):
-        return []
+    if not header or _is_trade_list(header[2]):
+        return [], []
     start, delimiter, names = header
     columns = _depot_columns(names)
     lines = text.splitlines()
@@ -358,39 +389,57 @@ def parse_depot_csv(text: str) -> list[dict]:
     as_of = max((d for d in dated if d and d <= date.today().isoformat()), default=date.today().isoformat())
 
     positions: dict[str, dict] = {}
+    accounts: list[dict] = []
     for row in csv.reader(io.StringIO("\n".join(lines[start + 1:])), delimiter=delimiter):
         def cell(key):
             i = columns.get(key)
             return row[i].strip() if i is not None and i < len(row) else ""
 
         quantity = parse_amount(cell("quantity").rstrip("%"))
-        isin = next((found for value in [cell("isin"), *row] for found in _ISIN.findall(value.upper())
-                     if isin_valid(found)), "")
-        symbol = cell("symbol").upper()
-        if not quantity or not (isin or symbol):
-            continue                                   # totals, cash and section headings
+        identifier = re.sub(r"[\s'’]", "", cell("valor")).upper()
         currency = re.search(r"\b[A-Z]{3}\b", cell("currency").upper())
         currency = currency.group(0) if currency else "CHF"
-        cost_text = cell("cost") or (cell("cost_chf") if currency == "CHF" else "")
-        position = positions.setdefault(isin or symbol, {
-            "isin": isin, "symbol": "" if isin else symbol, "name": (cell("name") or symbol or isin)[:80],
-            "quantity": 0.0, "currency": currency, "asset_class": _asset_class(cell("kind")),
-            "quotation": "", "as_of": as_of, "_chf": 0.0, "_cost": 0.0, "_costed": 0.0})
-        position["quantity"] += quantity               # the same title can be listed per custody account
-        value_chf = parse_amount(cell("value_chf")) or 0.0
+        values = [v for key, i in columns.items() if key.startswith("value_") and key != "value_chf"
+                  and i < len(row) and (v := parse_amount(row[i])) is not None]
+        unit = cell("unit").upper()
+        percent = bool(re.fullmatch(r"CHF|USD|EUR|GBP", unit)) or cell("price").endswith("%")
+
+        if _IBAN.match(identifier):                    # a bank account listed among the securities
+            balance = parse_amount(cell("value_chf"))
+            if balance is None:
+                balance = values[-1] if values else quantity if currency == "CHF" else None
+            if balance is not None:
+                accounts.append({"kind": "account", "name": f"Account …{identifier[-4:]}",
+                                 "value": balance, "as_of": as_of})
+            continue
+        isin = next((found for value in [cell("isin"), *row] for found in _ISIN.findall(value.upper())
+                     if isin_valid(found)), "")
+        valor = identifier if re.fullmatch(r"\d{5,10}", identifier) else ""
+        symbol = cell("symbol").upper()
+        if not quantity or not (isin or symbol or valor):
+            continue                                   # totals, cash and section headings
+
+        value_chf = parse_amount(cell("value_chf"))
+        if value_chf is None:
+            value_chf = _base_value(values, columns, cell, quantity, currency, percent)
         price = parse_amount(cell("price").rstrip("% ")) or 0.0
+        position = positions.setdefault(isin or valor or symbol, {
+            "isin": isin, "valor": valor, "symbol": "" if isin or valor else symbol,
+            "name": (cell("name") or symbol or isin or valor)[:80], "quantity": 0.0, "currency": currency,
+            "asset_class": _asset_class(cell("kind")), "quotation": "", "as_of": as_of,
+            "_chf": 0.0, "_cost": 0.0, "_costed": 0.0})
+        position["quantity"] += quantity               # the same title can be listed per custody account
         position["_chf"] += value_chf
         if price:
             position["_price"] = price
-        # Value far below quantity x price means the price is a percentage of a face amount.
-        if value_chf and price and currency in ("CHF", "USD", "EUR", "GBP") and value_chf / (quantity * price) < 0.05:
-            position["quotation"] = "percent"
+        cost_text = cell("cost") or (cell("cost_chf") if currency == "CHF" else "")
         cost = parse_amount(cost_text.rstrip("% "))
         if cost:
             position["_cost"] += cost * quantity
             position["_costed"] += quantity
-        if cost_text.endswith("%") or any(c.strip().endswith("%") and names[i] in ("kurs", "price", "cours")
-                                          for i, c in enumerate(row) if i < len(names)):
+        # Value far below quantity x price also means the price is a percentage of a face amount.
+        if percent or cost_text.endswith("%") or (value_chf and price and currency in ("CHF", "USD", "EUR", "GBP")
+                                                  and value_chf / (quantity * price) < 0.05):
             position["quotation"] = "percent"
     for position in positions.values():
         chf, cost, costed = position.pop("_chf"), position.pop("_cost"), position.pop("_costed")
@@ -399,15 +448,19 @@ def parse_depot_csv(text: str) -> list[dict]:
             chf = price * position["quantity"] / (100 if position["quotation"] == "percent" else 1)
         position["statement_price"] = round(chf / position["quantity"], 6) if chf else None
         position["cost_price"] = round(cost / costed, 6) if costed else None
-    return list(positions.values())
+    return list(positions.values()), accounts
+
+
+def parse_depot_csv(text: str) -> list[dict]:
+    return parse_depot(text)[0]
 
 
 def securities_statement(text: str) -> dict:
-    exported = parse_depot_csv(text)
-    if exported:
-        return {"holdings": exported, "warnings": [], "structured": True}
+    holdings, accounts = parse_depot(text)
+    if holdings:
+        return {"holdings": holdings, "assets": accounts, "warnings": [], "structured": True}
     header = _depot_header(text)
-    if header and _TRADE_COLS & set(header[2]):
+    if header and _is_trade_list(header[2]):
         return {"holdings": [], "warnings": ["This looks like a list of trades, not of current positions. "
                                              "Export the depot overview instead."]}
     holdings, seen = [], set()

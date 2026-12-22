@@ -48,3 +48,58 @@ def test_upload_fills_the_portfolio_and_a_new_export_updates_it(client):
     assert len(rows) == 3 and rows["CH0038863350"]["quantity"] == 120
     for document in client.get("/api/documents").json():
         client.delete(f"/api/documents/{document['id']}")
+
+
+# Invented figures, laid out like a Swiss e-banking export with repeated headings and no ISIN.
+VALOR_EXPORT = ";".join([
+    "Anlagekategorie", "Anz./Nom.", "Anz./Nom.", "Währung", "Bezeichnung", "Valor/IBAN/MBS", "Marktkurs",
+    "Marktkurs", "Einstandskurs", "Einstandskurs", "Marktwert (G)", "Einstandswert (G)", "Marktwert (B)",
+    "Einstandswert (B)", "Devisenkurs", "Deviseneinstandskurs", "Fälligkeit"]) + """
+Aktien und Ähnliches;100;Stk.;USD;Sample Fund;11111111;9.500;USD;8.00;USD;950.00;800.00;760.00;700.00;0.80000;0.85000;
+Aktien und Ähnliches;20;Stk.;CHF;NESTLE N;3886335;85.10;CHF;90.00;CHF;1702;1800;1702;1800;;;
+Obligationen;10000;CHF;CHF;Sample Bond;22222222;101.50%;CHF;99.00%;CHF;10150;9900;10150;9900;;;
+Liquidität;5000.00;CHF;CHF;Privatkonto;CH93 0076 2011 6238 5295 7;;;;;5000.00;;5000.00;;;;
+"""
+
+
+def test_export_identified_by_valor_with_repeated_headings():
+    result = securities_statement(VALOR_EXPORT)
+    assert result["structured"] and not result["warnings"]
+    rows = {r["valor"]: r for r in result["holdings"]}
+    assert list(rows) == ["11111111", "3886335", "22222222"]
+    fund = rows["11111111"]
+    assert (fund["quantity"], fund["currency"], fund["statement_price"], fund["cost_price"]) == (100, "USD", 7.6, 8)
+    assert rows["3886335"]["statement_price"] == 85.1
+    assert rows["22222222"]["quotation"] == "percent" and rows["22222222"]["statement_price"] == 1.015
+    assert [(a["name"], a["value"]) for a in result["assets"]] == [("Account …2957", 5000)]
+    assert classify(VALOR_EXPORT)[0] == "securities_statement"
+
+
+def test_utf16_export_is_readable(tmp_path):
+    from app.ingest.extract import extract
+
+    path = tmp_path / "d.csv"
+    path.write_bytes(VALOR_EXPORT.encode("utf-16"))
+    assert len(parse_depot_csv(extract(path)[0])) == 3
+
+
+def test_valor_rows_match_the_same_security_known_by_isin_and_get_a_ticker(client, monkeypatch):
+    from app.market import providers
+    from app.routers import analysis
+
+    client.post("/api/records/holdings", json={"isin": "CH0038863350", "quantity": 5}).json()["id"]
+    doc = client.post("/api/documents", files=[("files", ("v.csv", VALOR_EXPORT.encode()))]).json()[0]
+    assert wait_for(client, doc["id"])["status"] == "applied"
+    rows = client.get("/api/records/holdings").json()
+    nestle = [r for r in rows if r["valor"] == "3886335"]
+    assert len(rows) == 3 and len(nestle) == 1 and nestle[0]["isin"] == "CH0038863350", rows
+
+    monkeypatch.setattr(providers, "six_by_valor", lambda valor: None if valor != "11111111" else
+                        {"ISIN": "IE00B4L5Y983", "ValorSymbol": "SMPL", "TradingBaseCurrency": "CHF"})
+    monkeypatch.setattr(providers, "yahoo_lookup", lambda isin: [])
+    pid = nestle[0]["profile_id"]
+    errors = analysis._resolve_missing_symbols(pid)
+    fund = next(r for r in client.get("/api/records/holdings").json() if r["valor"] == "11111111")
+    assert (fund["isin"], fund["symbol"]) == ("IE00B4L5Y983", "SMPL.SW")
+    assert not errors                      # the bond quoted in percent is not looked up
+    client.delete(f"/api/documents/{doc['id']}")

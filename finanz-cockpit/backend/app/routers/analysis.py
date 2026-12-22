@@ -120,20 +120,29 @@ def portfolio_view(pid: int = Depends(auth.current_profile)):
 
 
 def _resolve_missing_symbols(pid: int) -> list[str]:
-    """Holdings imported from statements only have an ISIN; find their ticker once."""
+    """Holdings imported from files only have an ISIN or Valor number; find their ticker once."""
     errors = []
     with db.session() as conn:
-        missing = [h for h in db.rows(conn, "holdings", pid) if not h["symbol"] and h["isin"]
+        missing = [h for h in db.rows(conn, "holdings", pid) if not h["symbol"] and (h["isin"] or h["valor"])
                    and h["quotation"] != "percent"]
     for holding in missing:
+        isin, symbol = holding["isin"], ""
         try:
-            matches = providers.yahoo_lookup(holding["isin"])
+            if not isin:
+                listed = providers.six_by_valor(holding["valor"])
+                if not listed:
+                    errors.append(f"Valor {holding['valor']}: not listed on SIX; add a ticker or ISIN yourself")
+                    continue
+                isin = listed["ISIN"]
+                if listed.get("TradingBaseCurrency") == "CHF" and listed.get("ValorSymbol"):
+                    symbol = f"{listed['ValorSymbol']}.SW"
+            matches = providers.yahoo_lookup(isin)
+            symbol = matches[0]["symbol"] if matches else symbol
         except Exception as exc:
-            errors.append(f"{holding['isin']}: {exc}")
+            errors.append(f"{isin or holding['valor']}: {exc}")
             continue
-        if matches:
-            with db.session() as conn:
-                conn.execute("UPDATE holdings SET symbol = ? WHERE id = ?", (matches[0]["symbol"], holding["id"]))
+        with db.session() as conn:
+            conn.execute("UPDATE holdings SET isin = ?, symbol = ? WHERE id = ?", (isin, symbol, holding["id"]))
     return errors
 
 
@@ -141,7 +150,7 @@ def _resolve_missing_symbols(pid: int) -> list[str]:
 def refresh(force: bool = False, pid: int = Depends(auth.current_profile)):
     errors = [] if config.OFFLINE_MODE else _resolve_missing_symbols(pid)
     with db.session() as conn:
-        items = [{"symbol": h["symbol"], "tv_symbol": h["tv_symbol"], "isin": h["isin"]}
+        items = [{"symbol": h["symbol"], "tv_symbol": h["tv_symbol"], "isin": h["isin"], "currency": h["currency"]}
                  for h in db.rows(conn, "holdings", pid) if h["symbol"] and h["source"] != "demo"]
     result = providers.refresh(items, max_age_hours=0 if force else 6)
     result["errors"] = errors + result["errors"]

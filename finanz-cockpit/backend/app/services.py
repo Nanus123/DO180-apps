@@ -36,7 +36,11 @@ def holdings_view(conn, profile_id: int) -> list[dict]:
         price = quote["price"] if quote else None
         quantity, cost = holding["quantity"] or 0, holding["cost_price"]
         value = builder.holding_value(conn, holding, quote)
-        pl = quantity * (price - cost) * rate if price is not None and cost else None
+        # The purchase price is in the position's currency, which need not be the listing's.
+        paid_rate = builder.fx_to_chf(conn, holding["currency"] or "CHF")
+        known = (holding["currency"] or "CHF").upper() == "CHF" or paid_rate != 1.0 or holding["currency"] == currency
+        gain = price * rate / (cost * paid_rate) - 1 if price is not None and cost and known else None
+        pl = None if gain is None else quantity * (price * rate - cost * paid_rate)
         out.append({
             **holding, "price": price, "quote_currency": currency, "value_chf": round(value, 2),
             "quote_rejected": rejected,
@@ -45,7 +49,7 @@ def holdings_view(conn, profile_id: int) -> list[dict]:
             "fx_missing": (currency.upper() != "CHF" and rate == 1.0
                            and not (price is None and holding["statement_price"])),
             "pl_chf": None if pl is None else round(pl, 2),
-            "pl_pct": None if pl is None else round(price / cost - 1, 4),
+            "pl_pct": None if pl is None else round(gain, 4),
             "analysis": analysis,
             "external": json.loads(quote["extra"]) if quote else {},
             "quote_source": quote["source"] if quote else None,

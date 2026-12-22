@@ -107,8 +107,9 @@ loans and the withholding tax to reclaim.
 ### Depot exports (CSV or Excel)
 
 Upload the list of your current positions from e-banking. The app finds the columns by their
-headings: a quantity, plus ISIN (or ticker). Name, currency, purchase price, category and value in
-CHF are used when present. A list of trades is not accepted, because adding it up could invent
+headings: a quantity, plus ISIN, Valor number or ticker. Name, currency, purchase price, category and
+value in CHF are used when present; bank accounts listed in the same file (by IBAN) become accounts.
+Refresh prices looks up the ISIN of a Valor number at SIX, which only knows SIX-listed securities. A list of trades is not accepted, because adding it up could invent
 positions. Positions you have since sold stay listed until you delete them under Portfolio.
 
 ### ZIP files
@@ -126,7 +127,7 @@ language model.
 | What | Where it goes |
 |---|---|
 | Documents, amounts, names, chat | Stay on this computer (app database and your local Ollama). |
-| Tickers, ISINs, currency pairs, and the name of a security you research | Yahoo Finance, TradingView, SIX |
+| Tickers, ISINs, Valor numbers, currency pairs, and the name of a security you research | Yahoo Finance, TradingView, SIX |
 | Company name or ticker | Your SearXNG, which passes it on to public search engines |
 
 - Settings lists every request the app made. The services above can see your IP address.

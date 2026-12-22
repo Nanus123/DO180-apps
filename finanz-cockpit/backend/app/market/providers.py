@@ -114,6 +114,16 @@ def six_snapshot(isins: list[str]) -> dict[str, dict]:
     return out
 
 
+def six_by_valor(valor: str) -> dict | None:
+    """ISIN and SIX ticker of a Valor number, if the security is listed there."""
+    if not re.fullmatch(r"\d{5,10}", valor):
+        return None
+    response = net.request("GET", "https://www.six-group.com/fqs/ref.json",
+                           params={"select": "ISIN,ValorSymbol,TradingBaseCurrency",
+                                   "where": f"ValorNumber={valor}", "pageSize": 5})
+    return next(iter(parse_six(response.json()).values()), None)
+
+
 def parse_six(payload: dict) -> dict[str, dict]:
     names = payload.get("colNames") or []
     out = {}
@@ -197,6 +207,7 @@ def refresh(symbols: list[dict], max_age_hours: float = 6) -> dict:
         except Exception as exc:                                    # one bad ticker must not stop the rest
             errors.append(f"{symbol}: {exc}")
 
+    currencies |= {item.get("currency") for item in symbols}     # purchase prices need converting too
     for currency in {("GBP" if c == "GBp" else c).upper() for c in currencies if c} - {"CHF"}:
         try:
             if not fresh(f"{currency}CHF=X"):

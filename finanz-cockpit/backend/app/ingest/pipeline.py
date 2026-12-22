@@ -236,14 +236,26 @@ def apply(document_id: int, data: dict) -> str:
                         row["category"] = categorizer.categorize(row.get("description") or "", row["amount"])
                 else:
                     identity = _IDENTITY[table]
-                    if table == "holdings" and not row.get("isin") and row.get("symbol"):
-                        identity = ("symbol",)
-                    if all(row.get(c) not in (None, "") for c in identity[:1]):
-                        where = " AND ".join(f"ifnull({c},'') = ifnull(?,'')" for c in identity)
+                    if table == "holdings":
+                        # The same security is named by ISIN in one file and by Valor in another.
+                        isin = row.get("isin") or ""
+                        if not row.get("valor") and isin.startswith("CH") and isin[2:11].isdigit():
+                            row["valor"] = str(int(isin[2:11]))
+                        keys = [c for c in ("isin", "valor") if row.get(c)] or \
+                               [c for c in ("symbol",) if row.get(c)]
+                        where = " OR ".join(f"{c} = ?" for c in keys)
+                        if "valor" in keys:          # a Swiss ISIN contains the Valor number
+                            where += " OR (isin LIKE 'CH%' AND CAST(substr(isin, 3, 9) AS INTEGER) = ?)"
+                    else:
+                        keys = list(identity) if row.get(identity[0]) not in (None, "") else []
+                        where = " AND ".join(f"ifnull({c},'') = ifnull(?,'')" for c in keys)
+                    if keys:
                         old = conn.execute(
-                            f"SELECT * FROM {table} WHERE profile_id = ? AND {where} "
+                            f"SELECT * FROM {table} WHERE profile_id = ? AND ({where}) "
                             "AND ifnull(document_id, -1) != ?",
-                            [pid, *[row.get(c) for c in identity], document_id]).fetchall()
+                            [pid, *[row.get(c) for c in keys],
+                             *([row["valor"]] if table == "holdings" and "valor" in keys else []),
+                             document_id]).fetchall()
                         for previous in old:
                             previous = dict(previous)
                             if (table == "assets" and previous.get("as_of") and row.get("as_of")
@@ -256,7 +268,7 @@ def apply(document_id: int, data: dict) -> str:
                                 row = None
                                 break
                             for keep in ("symbol", "tv_symbol", "cost_price", "buy_date", "asset_class",
-                                         "statement_price", "quotation"):
+                                         "statement_price", "quotation", "isin", "valor"):
                                 if table == "holdings" and not row.get(keep):
                                     row[keep] = previous.get(keep)
                             replaced.append({"table": table, "row": previous})

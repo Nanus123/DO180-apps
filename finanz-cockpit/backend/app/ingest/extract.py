@@ -8,6 +8,8 @@ SUPPORTED = IMAGE_SUFFIXES | TEXT_SUFFIXES | {".pdf", ".docx", ".xlsx"}
 
 
 def _decode(raw: bytes) -> str:
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16")
     for encoding in ("utf-8-sig", "cp1252"):
         try:
             return raw.decode(encoding)
