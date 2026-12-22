@@ -24,7 +24,8 @@ def household_partner(conn, profile_id: int) -> int | None:
 def holdings_view(conn, profile_id: int) -> list[dict]:
     out = []
     for holding in db.rows(conn, "holdings", profile_id):
-        symbol = holding["symbol"] or ""
+        # A market quote cannot be multiplied with a face amount.
+        symbol = "" if holding["quotation"] == "percent" else holding["symbol"] or ""
         quote = conn.execute("SELECT * FROM quotes WHERE symbol = ?", (symbol,)).fetchone()
         analysis = indicators.analyse(providers.history(conn, symbol)) if symbol else {"available": False}
         currency = (quote["currency"] if quote else holding["currency"]) or "CHF"

@@ -16,19 +16,37 @@ def test_statement_values():
     assert records["assets"][0] == {"kind": "account", "name": "Account …2957", "value": 23000,
                                     "as_of": "2025-12-31", "note": "Beispielbank"}
     assert {r["kind"]: r["gross"] for r in records["income"]} == {"interest": 50, "dividend": 370}
-    assert records["deductions"][0]["amount"] == 90
+    assert records["deductions"][0]["amount"] == 96       # custody fee, not the trading commission
+    assert summary["other_fees"] == 400
     assert summary["gross_revenue"] == summary["stated_gross_revenue"] == 420
     assert summary["withholding_claim"] == 105
     assert "Erika" not in etax.describe(records, summary)
 
 
-@pytest.mark.parametrize("filler,per_sheet", [(0, 3), (60, 3), (60, 2)])
-def test_statement_is_read_back_from_barcode_sheets(tmp_path, filler, per_sheet):
+@pytest.mark.parametrize("filler,per_sheet,turn", [(0, 6, 90), (80, 6, 90), (80, 6, 270), (80, 2, 0)])
+def test_statement_is_read_back_from_barcode_sheets(tmp_path, filler, per_sheet, turn):
     xml = etax_sample.statement(filler=filler)
     assert filler == 0 or len(etax_sample.symbols(xml)) > 2
     path = tmp_path / "scan.pdf"
-    path.write_bytes(etax_sample.pdf(xml, per_sheet))
+    path.write_bytes(etax_sample.pdf(xml, per_sheet, turn))
     assert etax.read(path) == xml
+
+
+def test_a_decoder_crash_at_one_size_is_overcome(tmp_path, monkeypatch):
+    import zxingcpp
+
+    real, calls = zxingcpp.read_barcodes, []
+
+    def flaky(image, **kwargs):
+        calls.append(image.width)
+        if image.width < 2000:          # every page at the first size
+            raise ValueError("Codeword length exceeds field maximum")
+        return real(image, **kwargs)
+
+    monkeypatch.setattr(zxingcpp, "read_barcodes", flaky)
+    path = tmp_path / "s.pdf"
+    path.write_bytes(etax_sample.pdf(etax_sample.statement()))
+    assert etax.read(path) == etax_sample.statement() and len(set(calls)) > 1
 
 
 def test_missing_barcode_is_reported_not_guessed():
@@ -101,3 +119,21 @@ def test_older_database_gets_the_new_columns(client):
     db.init()
     with db.session() as conn:
         assert "statement_price" in {r["name"] for r in conn.execute("PRAGMA table_info(holdings)")}
+
+
+def test_bond_quoted_in_percent_ignores_market_quotes(client):
+    from app import db
+    from app.services import holdings_view
+
+    upload = client.post("/api/documents", files=[("files", ("b.xml", etax_sample.statement(bank="Drittbank", bond=True)))])
+    doc_id = upload.json()[0]["id"]
+    doc = wait_for(client, doc_id)
+    assert "400.00 of fees not counted" in doc["message"] and "to reclaim: CHF 105.00" in doc["message"]
+    with db.session() as conn:
+        bond = conn.execute("SELECT profile_id FROM holdings WHERE isin = 'CH1234567890'").fetchone()
+        conn.execute("UPDATE holdings SET symbol = 'BOND.SW' WHERE isin = 'CH1234567890'")
+        conn.execute("INSERT OR REPLACE INTO quotes (symbol, price, currency, source, extra, fetched_at) "
+                     "VALUES ('BOND.SW', 101.5, 'CHF', 't', '{}', ?)", (db.now(),))
+        view = {h["isin"]: h for h in holdings_view(conn, bond["profile_id"])}
+    assert view["CH1234567890"]["value_chf"] == 10150
+    client.delete(f"/api/documents/{doc_id}")

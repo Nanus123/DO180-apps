@@ -123,7 +123,8 @@ def _resolve_missing_symbols(pid: int) -> list[str]:
     """Holdings imported from statements only have an ISIN; find their ticker once."""
     errors = []
     with db.session() as conn:
-        missing = [h for h in db.rows(conn, "holdings", pid) if not h["symbol"] and h["isin"]]
+        missing = [h for h in db.rows(conn, "holdings", pid) if not h["symbol"] and h["isin"]
+                   and h["quotation"] != "percent"]
     for holding in missing:
         try:
             matches = providers.yahoo_lookup(holding["isin"])

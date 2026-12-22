@@ -99,6 +99,10 @@ loans and the withholding tax to reclaim.
 - Use the original file from the bank. A printed and re-scanned copy may not be readable.
 - A position you entered or updated after the statement date keeps your figures.
 - A security you have since sold stays listed until you delete it under Portfolio.
+- Fees count as deductible only where the bank says so or the type is clearly a cost of holding
+  (custody, account keeping, tax lists). Trading, advice and all-in fees are listed for you to check.
+- Bonds counted in percent keep the statement's value; no market price is applied to them.
+- Built against eCH-0196 2.2.0 and tested with made-up statements, not yet with one from a real bank.
 
 ### ZIP files
 

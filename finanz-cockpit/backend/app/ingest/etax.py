@@ -14,6 +14,10 @@ MAX_XML_BYTES = 30 * 1024 * 1024
 MAX_PAGES = 200
 _KEYWORDS = ("steuerauszug", "steuerausweis", "steuerverzeichnis", "tax statement", "relevé fiscal",
              "attestation fiscale", "estratto fiscale", "ech-0196")
+# Fee types of the standard (its appendix G) that are clearly costs of holding assets: reclaim forms,
+# tax lists, affidavits, custody, collection, account keeping, negative interest, numbered account,
+# safe deposit box. Trading, advice, all-in and management fees are left for the user to judge.
+_DEDUCTIBLE_FEES = {"7", "9", "10", "18", "22", "24", "25", "29", "30", "35"}
 _ASSET_CLASS = {"SHARE": "equity", "BOND": "bond", "FUND": "fund", "COINBULL": "commodity",
                 "CURRNOTE": "other", "DEVISE": "other"}
 
@@ -68,16 +72,22 @@ def assemble(symbols: list[tuple[int, float, float, bytes]]) -> bytes | None:
     return None
 
 
-def _scan(document, pages: list[int], scale: float) -> list[tuple[int, float, float, bytes]]:
+def _scan(document, pages: list[int], scale: float) -> tuple[list[tuple[int, float, float, bytes]], bool]:
+    """Barcodes on these pages, with positions independent of the scale; and whether reading failed."""
     import zxingcpp
 
-    found = []
+    found, failed = [], False
     for index in pages:
         image = document[index].render(scale=scale, grayscale=True).to_pil()
-        for code in zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.PDF417):
+        try:
+            codes = zxingcpp.read_barcodes(image, formats=zxingcpp.BarcodeFormat.PDF417)
+        except ValueError:          # the decoder can give up on a page at one size and read it at another
+            failed = True
+            continue
+        for code in codes:
             corner = code.position.top_left
-            found.append((index, corner.x, corner.y, bytes(code.bytes)))
-    return found
+            found.append((index, round(corner.x / scale), round(corner.y / scale), bytes(code.bytes)))
+    return found, failed
 
 
 def _from_pdf(path: Path) -> bytes | None:
@@ -92,11 +102,13 @@ def _from_pdf(path: Path) -> bytes | None:
             announced = announced or any(word in text for word in _KEYWORDS)
         # Barcode sheets are appended at the end; only scan everything if the file says what it is.
         pages = list(range(count)) if announced else list(range(max(0, count - 2), count))
-        for scale in (3.0, 4.5):
-            symbols = _scan(document, pages, scale)
-            if not symbols:
+        symbols: dict[bytes, tuple] = {}
+        for scale in (3.0, 4.5, 3.7):
+            found, failed = _scan(document, pages, scale)
+            if not found and not failed and not symbols:
                 return None
-            xml = assemble(symbols)
+            symbols.update({s[3]: s for s in found})      # combine what the different sizes could read
+            xml = assemble(list(symbols.values()))
             if xml is not None:
                 return xml if is_statement(xml) else None
             pages = list(range(count))
@@ -146,7 +158,11 @@ def _chf(node) -> float | None:
 def _income(node) -> tuple[float, float]:
     """(gross revenue, withholding-tax claim) of all payments below an account or security."""
     payments = _children(node, "payment")
-    gross = sum(_total(p, "grossRevenueA") + _total(p, "grossRevenueB") for p in payments)
+    gross = 0.0
+    for payment in payments:
+        amount = _total(payment, "grossRevenueA") + _total(payment, "grossRevenueB")
+        # Negative income from discounted bonds is not part of the statement's totals.
+        gross += max(amount, 0) if payment.get("iup") in ("true", "1") else amount
     return gross, sum(_total(p, "withHoldingTaxClaim") for p in payments)
 
 
@@ -205,6 +221,8 @@ def parse(xml: bytes) -> tuple[dict, dict]:
         row = positions.setdefault(key, {
             "isin": isin, "name": name, "symbol": "", "quantity": 0.0, "_chf": 0.0,
             "currency": security.get("currency") or "CHF",
+            # Bonds are often counted as a face amount with a price in percent.
+            "quotation": "percent" if value.get("quotationType") == "PERCENT" else "",
             "asset_class": _ASSET_CLASS.get(category, "other"), "as_of": day or period_end})
         row["quantity"] += quantity       # the same title can sit in several custody accounts
         row["_chf"] += chf or 0.0
@@ -224,12 +242,13 @@ def parse(xml: bytes) -> tuple[dict, dict]:
                                       "note": bank})
         debt_interest += abs(_income(account)[0])
 
-    expenses = 0.0
+    expenses, other_fees = 0.0, 0.0
     for expense in _children(root, "listOfExpenses", "expense"):
-        amount = _number(expense, "expensesDeductible")
-        if amount is None:
-            amount = _number(expense, "expenses")
-        expenses += amount or 0.0
+        deductible = _number(expense, "expensesDeductible")
+        if deductible is None:
+            deductible = _total(expense, "expenses") if expense.get("expenseType") in _DEDUCTIBLE_FEES else 0.0
+        expenses += deductible
+        other_fees += max(_total(expense, "expenses") - deductible, 0)
 
     for kind, amount in revenue.items():
         if round(amount, 2) > 0:
@@ -251,6 +270,8 @@ def parse(xml: bytes) -> tuple[dict, dict]:
         "positions": len(records["holdings"]),
         "accounts": sum(1 for a in records["assets"] if a["kind"] == "account"),
         "missing_isin": sum(1 for h in records["holdings"] if not h["isin"]),
+        "missing_value": sum(1 for h in records["holdings"] if h["statement_price"] is None),
+        "other_fees": round(other_fees, 2),
     }
     return records, summary
 
@@ -265,4 +286,6 @@ def describe(records: dict, summary: dict) -> str:
         lines.append(f"{row['name']} ({row['isin'] or 'no ISIN'}): {row['quantity']:g} units, CHF {value:,.2f}")
     for row in records["deductions"]:
         lines.append(f"Deductible {row['kind'].replace('_', ' ')}: CHF {row['amount']:,.2f}")
+    if summary["other_fees"]:
+        lines.append(f"Fees not counted as deductible: CHF {summary['other_fees']:,.2f}")
     return "\n".join(lines)

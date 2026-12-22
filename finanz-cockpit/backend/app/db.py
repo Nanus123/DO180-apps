@@ -23,7 +23,7 @@ RECORD_TABLES: dict[str, dict[str, type]] = {
         "isin": str, "symbol": str, "tv_symbol": str, "name": str, "quantity": float,
         "cost_price": float, "currency": str, "asset_class": str, "buy_date": str,
         # From a tax statement: its date and the official value of one unit in CHF.
-        "as_of": str, "statement_price": float,
+        "as_of": str, "statement_price": float, "quotation": str,
     },
     "insurances": {
         "kind": str, "provider": str, "premium_year": float, "franchise": float,

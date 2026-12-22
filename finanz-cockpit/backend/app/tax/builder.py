@@ -92,10 +92,13 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
 def holding_value(conn, holding: dict, quote) -> float:
     """CHF value: market price, else the official value from a tax statement, else purchase price."""
     quantity = holding["quantity"] or 0
-    if quote:
+    percent = holding.get("quotation") == "percent"     # quantity is a face amount, not a unit count
+    if quote and not percent:
         return quantity * (quote["price"] or 0) * fx_to_chf(conn, quote["currency"] or "CHF")
     if holding.get("statement_price"):
         return quantity * holding["statement_price"]
+    if percent:
+        quantity /= 100
     return quantity * (holding["cost_price"] or 0) * fx_to_chf(conn, holding["currency"] or "CHF")
 
 

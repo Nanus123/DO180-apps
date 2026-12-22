@@ -120,6 +120,15 @@ def _process_statement(doc: dict, records: dict, summary: dict) -> None:
     if not any(data.values()):
         warnings.append("The statement lists no accounts, securities or income.")
     _finish(doc, "tax_statement", text, data, warnings, known=True)
+    notes = []
+    if summary["withholding_claim"]:
+        notes.append(f"Withholding tax to reclaim: CHF {summary['withholding_claim']:,.2f}.")
+    if summary["other_fees"]:
+        notes.append(f"CHF {summary['other_fees']:,.2f} of fees not counted as deductible; check them.")
+    with db.session() as conn:
+        for note in notes:
+            conn.execute("UPDATE documents SET message = TRIM(message || '. ' || ?, '. ') WHERE id = ?",
+                         (note.rstrip("."), doc["id"]))
 
 
 def _statement_checks(doc: dict, data: dict, summary: dict) -> list[str]:
@@ -130,6 +139,9 @@ def _statement_checks(doc: dict, data: dict, summary: dict) -> list[str]:
                         f"(CHF {summary['stated_gross_revenue']:,.2f}).")
     if year < date.today().year - 1:
         warnings.append(f"This statement is for {year}: positions and balances may be out of date.")
+    if summary["missing_value"]:
+        warnings.append(f"{summary['missing_value']} positions have no tax value in the statement; "
+                        "they count as zero until you add a price.")
     if summary["missing_isin"]:
         warnings.append(f"{summary['missing_isin']} positions have no ISIN; check that they are not listed already.")
     with db.session() as conn:
