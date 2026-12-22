@@ -89,11 +89,23 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
     return person, extras
 
 
+def usable_quote(conn, holding: dict, quote):
+    """The market quote, unless it cannot be meant for this position: a face amount, or a price far
+    from the value the bank reported (wrong listing, unit or currency)."""
+    if not quote or holding.get("quotation") == "percent":
+        return None
+    bank = holding.get("statement_price")
+    if bank and not 0.25 <= (quote["price"] or 0) * fx_to_chf(conn, quote["currency"] or "CHF") / bank <= 4:
+        return None
+    return quote
+
+
 def holding_value(conn, holding: dict, quote) -> float:
     """CHF value: market price, else the official value from a tax statement, else purchase price."""
     quantity = holding["quantity"] or 0
     percent = holding.get("quotation") == "percent"     # quantity is a face amount, not a unit count
-    if quote and not percent:
+    quote = usable_quote(conn, holding, quote)
+    if quote:
         return quantity * (quote["price"] or 0) * fx_to_chf(conn, quote["currency"] or "CHF")
     if holding.get("statement_price"):
         return quantity * holding["statement_price"]

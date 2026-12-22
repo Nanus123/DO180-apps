@@ -85,6 +85,9 @@ def _process(document_id: int, model: str) -> None:
     data = _merge(rules, model_data)
     if used_model and model_data.get("doc_type") in set(DOC_TYPES) - {"other"} and score < 5:
         doc_type = model_data["doc_type"]
+    # A model also "finds" bookings in tax returns, trade slips and the like. They are not cash flow.
+    if doc_type != "bank_statement":
+        data["transactions"] = []
 
     year = document_year(text)
     for row in data["income"] + data["deductions"]:

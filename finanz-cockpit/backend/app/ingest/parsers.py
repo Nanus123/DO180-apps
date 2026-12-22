@@ -114,7 +114,8 @@ def _csv_header(text: str) -> tuple[int, str] | None:
     for index, line in enumerate(text.splitlines()[:30]):
         for delimiter in (";", ",", "\t"):
             cells = {_clean_header(c) for c in line.split(delimiter)}
-            if cells & set(_DATE_COLS) and cells & set(_AMOUNT_COLS + _DEBIT_COLS + _CREDIT_COLS):
+            securities = any(c.startswith("isin") for c in cells) and cells & _DEPOT_COLS["quantity"]
+            if cells & set(_DATE_COLS) and cells & set(_AMOUNT_COLS + _DEBIT_COLS + _CREDIT_COLS) and not securities:
                 return index, delimiter
     return None
 
@@ -291,6 +292,8 @@ _DEPOT_COLS = {
     "currency": {"währung", "whg", "whrg", "wrg", "wg", "currency", "ccy", "monnaie", "devise",
                  "handelswährung", "kurswährung", "titelwährung"},
     "symbol": {"symbol", "ticker"},
+    "price": {"kurs", "aktueller kurs", "marktkurs", "kurswert pro stück", "price", "last price", "market price",
+              "cours"},
     "kind": {"anlagekategorie", "anlageklasse", "kategorie", "instrumententyp", "titelart", "typ", "art",
              "asset class", "type"},
 }
@@ -374,7 +377,14 @@ def parse_depot_csv(text: str) -> list[dict]:
             "quantity": 0.0, "currency": currency, "asset_class": _asset_class(cell("kind")),
             "quotation": "", "as_of": as_of, "_chf": 0.0, "_cost": 0.0, "_costed": 0.0})
         position["quantity"] += quantity               # the same title can be listed per custody account
-        position["_chf"] += parse_amount(cell("value_chf")) or 0.0
+        value_chf = parse_amount(cell("value_chf")) or 0.0
+        price = parse_amount(cell("price").rstrip("% ")) or 0.0
+        position["_chf"] += value_chf
+        if price:
+            position["_price"] = price
+        # Value far below quantity x price means the price is a percentage of a face amount.
+        if value_chf and price and currency in ("CHF", "USD", "EUR", "GBP") and value_chf / (quantity * price) < 0.05:
+            position["quotation"] = "percent"
         cost = parse_amount(cost_text.rstrip("% "))
         if cost:
             position["_cost"] += cost * quantity
@@ -384,6 +394,9 @@ def parse_depot_csv(text: str) -> list[dict]:
             position["quotation"] = "percent"
     for position in positions.values():
         chf, cost, costed = position.pop("_chf"), position.pop("_cost"), position.pop("_costed")
+        price = position.pop("_price", 0.0)
+        if not chf and price and position["currency"] == "CHF":
+            chf = price * position["quantity"] / (100 if position["quotation"] == "percent" else 1)
         position["statement_price"] = round(chf / position["quantity"], 6) if chf else None
         position["cost_price"] = round(cost / costed, 6) if costed else None
     return list(positions.values())

@@ -15,10 +15,40 @@ def ahv_monthly(average_income: float, year: int, contribution_years: int = 44) 
     return max(low, min(high, value)) * min(1.0, contribution_years / 44)
 
 
+# name -> (label, lowest, highest, value above which it must have been typed as a percentage)
+ASSUMPTIONS = {
+    "pk_interest": ("PK interest", 0.0, 0.10, 0.2),
+    "conversion_rate": ("PK conversion rate", 0.03, 0.08, 0.2),
+    "return_3a": ("3a return", -0.02, 0.10, 0.2),
+    "replacement_target": ("Retirement income target", 0.2, 1.5, 2),
+    "retirement_age": ("Planned retirement age", 50, 75, None),
+}
+
+
+def assumption(name: str, value) -> float:
+    """Accept 1.75 as well as 0.0175; reject what cannot be meant either way."""
+    label, low, high, percent_above = ASSUMPTIONS[name]
+    value = float(value)
+    if percent_above is not None and value > percent_above:
+        value /= 100
+    if not low <= value <= high:
+        raise ValueError(f"{label} must be between {low:g} and {high:g}.")
+    return value
+
+
+def _setting(facts: dict, name: str, default: float) -> float:
+    """A value saved by an earlier version may be nonsense: use the default then."""
+    try:
+        return assumption(name, facts.get(name) or default)
+    except (ValueError, TypeError):
+        return default
+
+
 def projection(facts: dict, gross_salary: float, assets: list[dict], pillar3a_year: float, year: int) -> dict:
     p = params.get(year)
-    age = year - int(facts.get("birth_year") or year - 35)
-    retire = int(facts.get("retirement_age") or 65)
+    born = int(facts.get("birth_year") or 0)
+    age = year - (born if 1900 < born <= year else year - 35)
+    retire = int(_setting(facts, "retirement_age", 65))
     years = max(0, retire - age)
     pk = sum(a["value"] or 0 for a in assets if a["kind"] == "pk")
     vested = sum(a["value"] or 0 for a in assets if a["kind"] == "vested")
@@ -35,9 +65,9 @@ def projection(facts: dict, gross_salary: float, assets: list[dict], pillar3a_ye
             start = start * (1 + r) + yearly
         return start
 
-    pk_rate = float(facts.get("pk_interest") or 0.0175)
-    return_3a = float(facts.get("return_3a") or 0.035)
-    conversion = float(facts.get("conversion_rate") or 0.054)
+    pk_rate = _setting(facts, "pk_interest", 0.0175)
+    return_3a = _setting(facts, "return_3a", 0.035)
+    conversion = _setting(facts, "conversion_rate", 0.054)
     pk_end = grow(pk + vested, contribution, pk_rate)
     p3a_end = grow(pillar3a, pillar3a_year, return_3a)
     ahv = ahv_monthly(gross_salary, year, int(facts.get("ahv_years") or 44))
@@ -46,7 +76,7 @@ def projection(facts: dict, gross_salary: float, assets: list[dict], pillar3a_ye
         "Pension fund (2nd pillar)": pk_end * conversion,
         "Pillar 3a, drawn over 22 years": p3a_end / 22,
     }
-    target = gross_salary * float(facts.get("replacement_target") or 0.7)
+    target = gross_salary * _setting(facts, "replacement_target", 0.7)
     total = sum(pillars.values())
     return {
         "age": age, "retirement_age": retire, "years_to_go": years,

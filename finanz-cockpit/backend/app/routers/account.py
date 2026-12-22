@@ -1,10 +1,12 @@
 """Profiles, login, personal facts, export and household linking."""
 import json
+from datetime import date
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
 from pydantic import BaseModel
 
 from .. import auth, db, demo, services
+from ..advice import pension
 
 router = APIRouter(prefix="/api")
 FACT_KEYS = {
@@ -102,6 +104,12 @@ def _validate(facts: dict) -> None:
                 "health_premium_month", "health_franchise", "expected_health_costs", "partner_id", "workload"):
         if key in facts:
             facts[key] = float(facts[key]) if "." in str(facts[key]) else int(facts[key])
+    if "birth_year" in facts and not 1900 < facts["birth_year"] <= date.today().year:
+        raise ValueError("Year of birth must be a year such as 1985.")
+    for key in pension.ASSUMPTIONS:
+        if key in facts:
+            value = pension.assumption(key, facts[key])
+            facts[key] = int(value) if key == "retirement_age" else value
     for child in facts.get("children") or []:
         child["birth_year"] = int(child["birth_year"])
         child["share"] = float(child.get("share") or 1)
