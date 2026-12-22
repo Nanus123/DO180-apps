@@ -11,7 +11,7 @@ from . import etax, llm_extract
 from .categorize import CATEGORIES, Categorizer
 from .extract import extract
 from .numbers import parse_date
-from .parsers import DOC_TYPES, PARSERS, classify, document_date, document_year
+from .parsers import DOC_TYPES, PARSERS, classify, document_date, document_year, isin_valid
 
 log = logging.getLogger("ingest")
 # One document at a time: the model is the bottleneck and laptop VRAM is shared.
@@ -32,6 +32,20 @@ def _update(document_id: int, **fields) -> None:
     with db.session() as conn:
         sets = ", ".join(f"{k} = ?" for k in fields)
         conn.execute(f"UPDATE documents SET {sets} WHERE id = ?", [*fields.values(), document_id])
+
+
+def _securities_only(rows: list) -> list[dict]:
+    """A model also lists bank accounts as positions, and may invent what only an exact reader knows."""
+    kept = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        isin = str(row.get("isin") or "").replace(" ", "").upper()
+        valid = len(isin) == 12 and isin.isalnum() and isin[:2].isalpha() and isin_valid(isin)
+        if valid or row.get("symbol"):
+            kept.append({**{k: v for k, v in row.items() if k not in ("statement_price", "quotation", "as_of")},
+                         "isin": isin if valid else ""})
+    return kept
 
 
 def _merge(rules: dict, model_data: dict) -> dict:
@@ -82,6 +96,8 @@ def _process(document_id: int, model: str) -> None:
         except ollama.OllamaError as exc:
             warnings.append(f"AI reading skipped: {exc}")
 
+    if model_data.get("holdings"):
+        model_data["holdings"] = _securities_only(model_data["holdings"])
     data = _merge(rules, model_data)
     if used_model and model_data.get("doc_type") in set(DOC_TYPES) - {"other"} and score < 5:
         doc_type = model_data["doc_type"]
@@ -105,6 +121,10 @@ def _process(document_id: int, model: str) -> None:
             warnings.append("Amounts not found literally in the document: " + "; ".join(missing[:6]))
         elif missing:
             warnings.append("Some amounts could not be confirmed in the scanned text: " + "; ".join(missing[:6]))
+
+    if method in ("text", "excel") and data["holdings"] and used_model and not exact:
+        warnings.append("The column headings were not recognised, so the AI model read this table. "
+                        "Check every value before adding it.")
 
     count = sum(len(v) for v in data.values())
     if not count:

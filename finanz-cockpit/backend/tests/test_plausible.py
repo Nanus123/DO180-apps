@@ -75,3 +75,27 @@ def test_diagnosis_names_no_securities_or_amounts(client):
     client.delete(f"/api/records/holdings/{row['id']}")
     assert "value 9 digits | quantity 7 digits | purchase price, 2 digits | from: manual" in text
     assert not any(secret in text for secret in ("CH0038863350", "NESTLE", "7654321", "98.7"))
+
+
+def test_model_cannot_list_accounts_or_invent_a_bank_value(client, monkeypatch):
+    monkeypatch.setattr("app.routers.data._model", lambda pid: "stub")
+    monkeypatch.setattr(llm_extract, "extract", lambda *a: {"doc_type": "securities_statement", "holdings": [
+        {"name": "Privatkonto", "quantity": 50, "statement_price": 335},
+        {"isin": "CH0038863350", "name": "NESTLE N", "quantity": 100, "statement_price": 8510}]})
+    content = b"Stueckzahl XY;Titel XY;Kennung\n100;NESTLE N;CH0038863350\n50;Privatkonto;\n"
+    doc = client.post("/api/documents", files=[("files", ("depot.csv", content))]).json()[0]
+    result = wait_for(client, doc["id"])
+    assert result["status"] == "review" and "headings were not recognised" in " ".join(result["warnings"])
+    (holding,) = result["extracted"]["holdings"]
+    assert holding["isin"] == "CH0038863350" and "statement_price" not in holding
+    client.delete(f"/api/documents/{doc['id']}")
+
+
+def test_table_layout_is_shown_without_its_contents():
+    from app.diagnose import table_shape
+
+    text = "Erika Muster;4711\nIBAN;CH93 0076\nAnzahl;Bezeichnung;ISIN;Whg;Wert CHF\n100;NESTLE N;CH0038863350;CHF;8'510.00\n"
+    shown = "\n".join(table_shape(text))
+    assert "['Anzahl', 'Bezeichnung', 'ISIN', 'Whg', 'Wert CHF']" in shown and "9'999.99" in shown
+    assert "read by column headings: yes" in shown
+    assert not any(secret in shown for secret in ("NESTLE", "Erika", "8'510", "CH0038863350", "4711"))
