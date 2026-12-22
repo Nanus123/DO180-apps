@@ -1,0 +1,12 @@
+# Never commit personal data or secrets.
+.env
+data/
+*.db
+*.db-*
+uploads/
+node_modules/
+frontend/dist/
+__pycache__/
+.pytest_cache/
+*.tgz
+*.tar.gz
