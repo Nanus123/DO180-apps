@@ -36,6 +36,8 @@ def _prepare(table: str, body: dict) -> dict:
                 raise HTTPException(400, "Use dates like 31.12.2026 or 2026-12-31.")
     if table in ("holdings", "watchlist") and row.get("symbol"):
         row["symbol"] = row["symbol"].upper()
+    if table == "insurances" and "kind" in row and not row["kind"]:
+        raise HTTPException(400, "Choose the type of insurance.")
     return row
 
 
@@ -55,6 +57,8 @@ def list_records(table: str, pid: int = Depends(auth.current_profile)):
 @router.post("/records/{table}")
 def create_record(table: str, body: dict, pid: int = Depends(auth.current_profile)):
     row = _prepare(_table(table), body)
+    if table == "insurances" and not row.get("kind"):
+        raise HTTPException(400, "Choose the type of insurance.")
     with db.session() as conn:
         if table == "transactions":
             if not row.get("date") or row.get("amount") is None:

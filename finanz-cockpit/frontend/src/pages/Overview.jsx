@@ -28,7 +28,7 @@ export default function Overview({ me, go }) {
       <div className="grid four">
         <Stat accent icon={Landmark} label="Net worth" value={chf(worth.total)} sub={`${chf(worth.liquid)} liquid`} />
         <Stat icon={Wallet} label="Savings rate" value={pct(cashflow.savings_rate, 0)}
-              sub={cashflow.income_incomplete ? "Your salary seems to be missing from the statements"
+              sub={cashflow.income_incomplete ? "Spending is over twice your income, see Cash flow"
                 : cashflow.months.length ? `${chf(cashflow.average_expenses)} spent per month` : "Upload a bank statement"} />
         <Stat icon={Receipt} label={`Taxes ${tax.year}`} value={tax.has_income ? chf(tax.total) : "–"}
               sub={tax.has_income ? `${pct(tax.effective_rate)} effective · ${pct(tax.marginal_rate, 0)} marginal` : "Add your salary"} />

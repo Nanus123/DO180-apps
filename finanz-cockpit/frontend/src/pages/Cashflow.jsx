@@ -19,10 +19,12 @@ export default function Cashflow() {
   return (
     <Page title="Cash flow" subtitle="The last 12 months from your bank and card exports">
       <div className="grid three">
-        <Stat label="Average income" value={d.months.length ? chf(d.average_income) : "–"} sub="per month" />
+        <Stat label="Average income" value={d.months.length ? chf(d.average_income) : "–"}
+              sub={d.income_from_salary ? "per month, from your salary certificate" : "per month"} />
         <Stat label="Average spending" value={d.months.length ? chf(d.average_expenses) : "–"} sub="per month" />
         <Stat accent label="Savings rate" value={pct(d.savings_rate, 0)} 
-              sub={d.income_incomplete ? "Income looks incomplete: add the account your salary is paid into" : "of income not spent"} />
+              sub={d.income_incomplete ? "Spending is over twice your income: set moves between your own accounts to Transfer, or add your salary"
+                : d.income_from_salary ? "of your certified salary not spent from these accounts" : "of income not spent"} />
       </div>
       <Card title="Spending by category" hint="Total over the period">
         {categories.length ? (

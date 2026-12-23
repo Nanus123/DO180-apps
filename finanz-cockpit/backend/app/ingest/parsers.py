@@ -640,6 +640,8 @@ def insurance_policy(text: str) -> dict:
              ("legal", ["rechtsschutz"]), ("vehicle", ["motorfahrzeug", "fahrzeugversicherung"]),
              ("building", ["gebäudeversicherung"])]
     found = [k for k, words in kinds if any(w in lowered for w in words)] or ["other"]
+    if {"liability", "household"} <= set(found):          # usually one policy in Switzerland
+        found = ["household_liability"] + [k for k in found if k not in ("liability", "household")]
     provider = next((p for p in INSURERS if p.lower() in lowered), "")
     yearly = amount_after(text, r"jahresprämie", r"prämie pro jahr", r"jährliche prämie", r"total jahr")
     monthly = amount_after(text, r"monatsprämie", r"prämie pro monat", r"total pro monat", r"monatlich")

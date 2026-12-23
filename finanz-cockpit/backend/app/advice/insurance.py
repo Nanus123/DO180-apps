@@ -3,6 +3,8 @@
 
 def checklist(facts: dict, insurances: list[dict], assets: list[dict], children: list[dict]) -> list[dict]:
     have = {i["kind"] for i in insurances}
+    if "household_liability" in have:
+        have |= {"household", "liability"}
     out = []
     owns_home = bool(facts.get("owns_home")) or any(a["kind"] == "property" for a in assets)
     mortgage = any(a["kind"] == "debt" for a in assets)

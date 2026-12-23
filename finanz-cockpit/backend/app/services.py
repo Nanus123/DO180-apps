@@ -85,6 +85,13 @@ def net_worth(conn, profile_id: int) -> dict:
             "items": sorted(items, key=lambda i: -abs(i["value"]))}
 
 
+def _recorded_salary(conn, profile_id: int) -> float:
+    """Yearly salary and bonus of the latest year on record."""
+    rows = [r for r in db.rows(conn, "income", profile_id) if r["kind"] in ("salary", "bonus", None, "")]
+    latest = max((r["year"] or 0 for r in rows), default=0)
+    return sum(r["net"] or r["gross"] or 0 for r in rows if (r["year"] or 0) == latest)
+
+
 def cashflow(conn, profile_id: int, months: int = 12) -> dict:
     monthly: dict[str, dict] = {}
     by_category: dict[str, float] = defaultdict(float)
@@ -106,14 +113,21 @@ def cashflow(conn, profile_id: int, months: int = 12) -> dict:
     income = sum(m["income"] for m in series)
     expenses = sum(m["expenses"] for m in series)
     count = len(series) or 1
-    # Spending more than twice the income nearly always means the salary is paid elsewhere.
-    incomplete = bool(series) and expenses > 2 * income
+    monthly_income, spending = income / count, expenses / count
+    # Salary paid into another account is missing here; the salary certificate then says what it is.
+    salary = _recorded_salary(conn, profile_id) / 12
+    from_salary = bool(series) and monthly_income < 0.8 * salary
+    if from_salary:
+        monthly_income = salary
+    # Spending more than twice the income points to missing income or large one-off payments.
+    incomplete = bool(series) and spending > 2 * monthly_income
     return {
         "months": series,
         "categories": {k: round(v) for k, v in sorted(by_category.items(), key=lambda x: -x[1])},
-        "average_income": round(income / count), "average_expenses": round(expenses / count),
-        "savings_rate": round((income - expenses) / income, 3) if income and not incomplete else None,
-        "income_incomplete": incomplete,
+        "average_income": round(monthly_income), "average_expenses": round(spending),
+        "savings_rate": round((monthly_income - spending) / monthly_income, 3)
+        if series and monthly_income and not incomplete else None,
+        "income_incomplete": incomplete, "income_from_salary": from_salary,
     }
 
 

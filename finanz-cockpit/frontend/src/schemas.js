@@ -26,8 +26,8 @@ export const SCHEMAS = {
       ["asset_class", "Class", "select", [["equity", "Equity"], ["bond", "Bond"], ["fund", "Fund"], ["real_estate", "Real estate"], ["commodity", "Commodity"], ["crypto", "Crypto"], ["other", "Other"]]], ["tv_symbol", "TradingView symbol (optional)", "text"]],
   },
   insurances: {
-    title: "Insurance policies", defaults: { kind: "health_basic", insured: "self" }, hint: "Yearly premiums.",
-    fields: [["kind", "Type", "select", [["health_basic", "Health (KVG)"], ["health_supplementary", "Health supplementary (VVG)"], ["liability", "Personal liability"], ["household", "Household contents"], ["life", "Term life"], ["disability", "Disability"], ["daily_allowance", "Daily allowance"], ["accident", "Accident"], ["legal", "Legal protection"], ["vehicle", "Vehicle"], ["building", "Building"], ["other", "Other"]]],
+    title: "Insurance policies", defaults: { kind: "", insured: "self" }, hint: "Yearly premiums.",
+    fields: [["kind", "Type", "select", [["", "Choose a type"], ["health_basic", "Health (KVG)"], ["health_supplementary", "Health supplementary (VVG)"], ["liability", "Personal liability"], ["household", "Household contents"], ["household_liability", "Household + personal liability"], ["life", "Term life"], ["disability", "Disability"], ["daily_allowance", "Daily allowance"], ["accident", "Accident"], ["legal", "Legal protection"], ["vehicle", "Vehicle"], ["building", "Building"], ["other", "Other"]]],
       ["provider", "Insurer", "text"], ["premium_year", "Premium per year", "money"], ["franchise", "Franchise", "money"], ["insured", "Insured person (self/child)", "text"]],
   },
   watchlist: {

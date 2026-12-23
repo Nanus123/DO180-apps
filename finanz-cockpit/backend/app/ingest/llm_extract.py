@@ -19,7 +19,7 @@ Rules:
 - holdings: securities positions with ISIN, name, quantity, currency, cost_price (only if a purchase
   price is printed; a market value is not a cost price).
 - transactions: bank or card bookings; negative amount for money going out.
-- insurances: kind: health_basic|health_supplementary|liability|household|life|disability|legal|
+- insurances: kind: health_basic|health_supplementary|liability|household|household_liability|life|disability|legal|
   vehicle|building|other. premium_year only if printed as a yearly amount; otherwise premium_month.
 - deductions: tax-relevant payments. kind: pillar3a|bvg_buyin|donations|medical_costs|education|
   childcare|debt_interest|property_maintenance|rental_value|other.

@@ -51,3 +51,17 @@ def test_no_savings_rate_when_the_income_is_clearly_missing(client):
                                                        "description": "x", "category": category})
     flows = client.get("/api/cashflow").json()
     assert flows["savings_rate"] is None and flows["income_incomplete"]
+
+
+def test_salary_certificate_stands_in_when_the_salary_is_paid_elsewhere(client):
+    client.post("/api/records/income", json={"year": 2025, "kind": "salary", "net": 120000})
+    flows = client.get("/api/cashflow").json()          # spending 5000, income 100 in the statements
+    assert flows["income_from_salary"] and flows["average_income"] == 10000
+    assert flows["savings_rate"] == 0.5 and not flows["income_incomplete"]
+
+
+def test_a_policy_needs_a_type_and_a_combined_one_covers_both(client):
+    assert client.post("/api/records/insurances", json={"kind": "", "provider": "x"}).status_code == 400
+    client.post("/api/records/insurances", json={"kind": "household_liability", "provider": "x", "premium_year": 300})
+    covered = {c["kind"]: c["covered"] for c in client.get("/api/insurance").json()["checklist"]}
+    assert covered["liability"] and covered["household"]
