@@ -16,7 +16,7 @@ export const SCHEMAS = {
   assets: {
     title: "Accounts, pension & property", defaults: { kind: "account", as_of: today },
     hint: "Balances as of a date. Securities belong under Holdings.",
-    fields: [["kind", "Type", "select", [["account", "Bank account"], ["cash", "Cash"], ["3a", "Pillar 3a"], ["pk", "Pension fund (BVG)"], ["vested", "Vested benefits"], ["property", "Property (tax value)"], ["vehicle", "Vehicle"], ["debt", "Debt / mortgage"], ["other", "Other"]]],
+    fields: [["kind", "Type", "select", [["account", "Bank account"], ["cash", "Cash"], ["3a", "Pillar 3a"], ["pk", "Pension fund (BVG)"], ["vested", "Vested benefits"], ["property", "Property in Switzerland (tax value)"], ["property_abroad", "Property abroad (estimated value)"], ["vehicle", "Vehicle"], ["debt", "Debt / mortgage"], ["other", "Other"]]],
       ["name", "Name", "text"], ["value", "Value", "money"], ["as_of", "As of", "date"], ["buyin_potential", "BVG buy-in potential", "money"], ["annual_contribution", "BVG savings per year", "money"]],
   },
   holdings: {

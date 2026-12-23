@@ -87,8 +87,8 @@ def _process(document_id: int, model: str) -> None:
     used_model = False
     model_data: dict = {}
     exact = bool(rules.pop("structured", False) or rules.get("transactions"))
-    # A PDF statement whose balances add up needs no second opinion either.
-    structured_export = exact and method in ("text", "excel") or bool(rules.pop("reconciled", False))
+    # Some readers need no second opinion either: a statement whose balances add up, a purchase contract.
+    structured_export = exact and method in ("text", "excel") or bool(rules.pop("final", False))
     if model and not structured_export:
         _update(document_id, message=f"Analysing with {model}")
         try:
@@ -126,6 +126,10 @@ def _process(document_id: int, model: str) -> None:
     if method in ("text", "excel") and data["holdings"] and used_model and not exact:
         warnings.append("The column headings were not recognised, so the AI model read this table. "
                         "Check every value before adding it.")
+
+    if used_model and doc_type in ("other", "invoice") and data["assets"]:
+        warnings.append("This is not a kind of document that states what you own. "
+                        "Check each amount before adding it.")
 
     count = sum(len(v) for v in data.values())
     if not count:

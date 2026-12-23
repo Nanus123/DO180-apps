@@ -37,6 +37,7 @@ class Household:
     medical_costs: float = 0
     other_deductions: float = 0
     wealth: float = 0                   # net taxable wealth, excluding pillar 2 and 3a
+    wealth_abroad: float = 0            # foreign property: not taxed here, but it raises the rate
 
 
 def _floor(value: float, step: int) -> float:
@@ -183,7 +184,9 @@ def compute(h: Household, marginal: bool = True) -> dict:
 
     simple_income = marginal_table(zh["taxable"], params.ZH_INCOME_MARRIED if family else params.ZH_INCOME_SINGLE)
     wealth = _floor(h.wealth, 1000)
-    simple_wealth = marginal_table(wealth, params.ZH_WEALTH_MARRIED if family else params.ZH_WEALTH_SINGLE)
+    worldwide = _floor(h.wealth + h.wealth_abroad, 1000) if h.wealth_abroad else wealth
+    simple_wealth = marginal_table(worldwide, params.ZH_WEALTH_MARRIED if family else params.ZH_WEALTH_SINGLE)
+    simple_wealth *= min(1, wealth / worldwide) if worldwide else 0
     simple = simple_income + simple_wealth
 
     breakdown = {

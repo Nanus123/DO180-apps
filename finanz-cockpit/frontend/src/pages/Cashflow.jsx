@@ -21,7 +21,8 @@ export default function Cashflow() {
       <div className="grid three">
         <Stat label="Average income" value={d.months.length ? chf(d.average_income) : "–"} sub="per month" />
         <Stat label="Average spending" value={d.months.length ? chf(d.average_expenses) : "–"} sub="per month" />
-        <Stat accent label="Savings rate" value={pct(d.savings_rate, 0)} sub="of income not spent" />
+        <Stat accent label="Savings rate" value={pct(d.savings_rate, 0)} 
+              sub={d.income_incomplete ? "Income looks incomplete: add the account your salary is paid into" : "of income not spent"} />
       </div>
       <Card title="Spending by category" hint="Total over the period">
         {categories.length ? (

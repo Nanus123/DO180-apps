@@ -19,7 +19,7 @@ def amounts(result):
 def test_amounts_are_not_confused_with_balances_and_signs_follow_them():
     result = bank_statement(NEWEST_FIRST)
     assert amounts(result) == [-3000, -26, -23.4, 175, 3619.85]
-    assert result["reconciled"] and not result["warnings"]
+    assert result["final"] and not result["warnings"]
     assert result["assets"][0]["name"] == "Account …2957" and result["assets"][0]["value"] == 1119
     assert not any("1'119" in t["description"] for t in result["transactions"])
 
@@ -35,4 +35,4 @@ def test_without_balances_the_text_decides_and_doubt_is_reported():
     result = bank_statement("01.12.2026 Debit Card Nr. 1, LIDL 7.05\n02.12.2026 Gutschrift Muster 50.00\n"
                             "03.12.2026 Kontoübertrag: Muster 10.00\n")
     assert amounts(result) == [-10, -7.05, 50] and "1 bookings" in result["warnings"][0]
-    assert not result["reconciled"]
+    assert not result["final"]

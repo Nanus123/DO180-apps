@@ -34,6 +34,7 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
     )
     extras = {"investment_income": 0, "other_income": 0, "rental_value": 0, "property_maintenance": 0,
               "debt_interest": 0, "donations": 0, "medical_costs": 0, "other_deductions": 0, "wealth": 0,
+              "wealth_abroad": 0,
               "gross_salary": 0, "estimated_net": False, "carried_income": False, "childcare_records": 0}
 
     income = _year_rows(conn, "income", profile_id, year)
@@ -78,14 +79,25 @@ def person_and_extras(conn, profile_id: int, year: int) -> tuple[Person, dict]:
         else:
             extras["other_deductions"] += amount
 
+    debts = 0.0
     for row in db.rows(conn, "assets", profile_id):
         kind, value = row["kind"], row["value"] or 0
         if kind in PENSION_KINDS:
             continue
-        extras["wealth"] += -abs(value) if kind == "debt" else value
+        if kind == "debt":
+            debts += abs(value)
+        elif kind == "property_abroad":
+            extras["wealth_abroad"] += value
+        else:
+            extras["wealth"] += value
     for holding in db.rows(conn, "holdings", profile_id):
         quote = conn.execute("SELECT price, currency FROM quotes WHERE symbol = ?", (holding["symbol"],)).fetchone()
         extras["wealth"] += holding_value(conn, holding, quote)
+    # Debts are split between Switzerland and abroad in proportion to the assets in each.
+    gross = extras["wealth"] + extras["wealth_abroad"]
+    abroad = debts * extras["wealth_abroad"] / gross if gross else 0
+    extras["wealth"] -= debts - abroad
+    extras["wealth_abroad"] -= abroad
     return person, extras
 
 
@@ -166,7 +178,8 @@ def build(conn, profile_ids: list[int], year: int) -> tuple[Household, dict]:
         children=children,
         family_tariff=facts.get("family_tariff"),
         **{k: total[k] for k in ("investment_income", "other_income", "rental_value", "property_maintenance",
-                                 "debt_interest", "donations", "medical_costs", "other_deductions", "wealth")},
+                                 "debt_interest", "donations", "medical_costs", "other_deductions", "wealth",
+                                 "wealth_abroad")},
     )
     meta = {
         "estimated_net": total["estimated_net"],

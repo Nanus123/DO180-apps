@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { Badge, Card, Empty, Field, Loading, Modal, Select, useLoad } from "./ui.jsx";
-import { chf, day, num } from "../format.js";
+import { day, num } from "../format.js";
 
 /** Field spec: [key, label, kind, options]  kind: text | money | number | int | date | select */
 export function RecordForm({ fields, initial, onSubmit, submitLabel = "Save" }) {
@@ -39,7 +39,7 @@ export function RecordForm({ fields, initial, onSubmit, submitLabel = "Save" }) 
 
 function show(value, kind, options) {
   if (value === null || value === undefined || value === "") return "–";
-  if (kind === "money") return chf(value);
+  if (kind === "money") return `CHF ${num(value)}`;
   if (kind === "number") return num(value);
   if (kind === "date") return day(value);
   if (kind === "select") return options.find(([v]) => v === value)?.[1] ?? value;

@@ -28,7 +28,8 @@ export default function Overview({ me, go }) {
       <div className="grid four">
         <Stat accent icon={Landmark} label="Net worth" value={chf(worth.total)} sub={`${chf(worth.liquid)} liquid`} />
         <Stat icon={Wallet} label="Savings rate" value={pct(cashflow.savings_rate, 0)}
-              sub={cashflow.months.length ? `${chf(cashflow.average_expenses)} spent per month` : "Upload a bank statement"} />
+              sub={cashflow.income_incomplete ? "Your salary seems to be missing from the statements"
+                : cashflow.months.length ? `${chf(cashflow.average_expenses)} spent per month` : "Upload a bank statement"} />
         <Stat icon={Receipt} label={`Taxes ${tax.year}`} value={tax.has_income ? chf(tax.total) : "–"}
               sub={tax.has_income ? `${pct(tax.effective_rate)} effective · ${pct(tax.marginal_rate, 0)} marginal` : "Add your salary"} />
         <Stat icon={PiggyBank} label="Retirement income" value={pension.has_income ? chf(pension.total_year) : "–"}
@@ -53,6 +54,18 @@ export default function Overview({ me, go }) {
           ) : <Empty title="No transactions yet">Export a CSV or camt.053 file from your e-banking and upload it.</Empty>}
         </Card>
       </div>
+      {worth.items.length > 0 && (
+        <Card title="What makes up your net worth" hint="Largest first. Correct or delete entries under My data.">
+          {worth.items.slice(0, 15).map((item, i) => (
+            <button key={i} className="action" onClick={() => go(item.group === "Securities" ? "portfolio" : "data")}>
+              <Badge tone="neutral">{item.group}</Badge>
+              <div className="grow"><strong>{item.name}</strong>
+                <div className="muted small">{item.file ? `from ${item.file}` : item.group === "Securities" ? "" : "entered by hand"}</div></div>
+              <span className="num nowrap">{chf(item.value)}</span>
+            </button>
+          ))}
+        </Card>
+      )}
       <div className="grid two">
         <Card title="What to do next">
           {actions.length ? actions.map((a, i) => (

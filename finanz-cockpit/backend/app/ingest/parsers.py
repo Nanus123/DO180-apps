@@ -19,6 +19,7 @@ DOC_TYPES = {
     "insurance_policy": "Insurance policy",
     "tax_document": "Tax document",
     "tax_statement": "E-tax statement",
+    "purchase_contract": "Purchase contract",
     "invoice": "Invoice / receipt",
     "other": "Other",
 }
@@ -58,11 +59,43 @@ def _is_tax_return(text: str, filename: str) -> bool:
     return bool(totals and re.search(r"steuererkl|veranlagung|steuerrechnung", lowered))
 
 
+def _is_purchase_contract(text: str, filename: str) -> bool:
+    lowered = text.lower()
+    named = "kaufvertrag" in filename.split(" - ")[-1].lower() or "kaufvertrag" in lowered[:3000]
+    return named and any(w in lowered for w in ("grundbuch", "stockwerkeigentum", "grundstück"))
+
+
+def purchase_contract(text: str) -> dict:
+    """Only the price. A contract is full of other amounts (instalments, mortgage notes, fees)
+    that are not things you own, so no model reads it and nothing is added without a look."""
+    lines = text.splitlines()
+    prices = []
+    for i, line in enumerate(lines):
+        if not re.search(r"kaufpreis|kaufsumme|prix de vente", line, re.I):
+            continue
+        for candidate in lines[i:i + 3]:          # the amount may wrap onto a following line
+            if re.search(r"schuldbrief|hypothek", candidate, re.I):
+                break
+            found = [p for p in map(parse_amount, AMOUNT_RE.findall(candidate)) if p and p >= 50000]
+            if found:
+                prices += found
+                break
+    price = max(prices, default=None)
+    note = ("A purchase contract shows the price, not what you own today. Before adding it: enter your share "
+            "only, preferably the tax value (Steuerwert) from your tax return, and record the mortgage as a debt.")
+    if not price:
+        return {"warnings": ["No purchase price was found; add the property under My data."], "final": True}
+    return {"assets": [{"kind": "property", "name": "Property", "value": price, "as_of": document_date(text)}],
+            "warnings": [note], "final": True}
+
+
 def classify(text: str, filename: str = "") -> tuple[str, int]:
     if _depot_header(text):
         return "securities_statement", 10
     if _is_tax_return(text, filename):
         return "tax_document", 20
+    if _is_purchase_contract(text, filename):
+        return "purchase_contract", 20
     haystack = f"{filename}\n{text[:20000]}".lower()
     scores = {kind: sum(1 for w in words if w in haystack) for kind, words in _KEYWORDS.items()}
     if "lohnausweis" in haystack:
@@ -317,7 +350,7 @@ def bank_statement(text: str) -> dict:
         if guessed:
             out["warnings"].append(f"For {guessed} bookings it is not clear whether money came in or went out; "
                                    "check their signs.")
-        out["reconciled"] = bool(proven) and not guessed
+        out["final"] = bool(proven) and not guessed
     if balance is None:
         balance = amount_after(text, r"schlusssaldo", r"saldo per", r"endsaldo", r"neuer saldo")
     if balance is not None:
@@ -621,6 +654,7 @@ def insurance_policy(text: str) -> dict:
 
 
 PARSERS = {
+    "purchase_contract": purchase_contract,
     "bank_statement": bank_statement,
     "salary_certificate": salary_certificate,
     "pillar3a": pillar3a,

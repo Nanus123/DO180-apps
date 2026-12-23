@@ -168,7 +168,7 @@ def civil_status_comparison(h: Household) -> dict | None:
                          for c in h.children]
         solo.family_tariff = bool(h.children) and i == main
         for key in ("investment_income", "other_income", "rental_value", "property_maintenance",
-                    "debt_interest", "donations", "medical_costs", "other_deductions", "wealth"):
+                    "debt_interest", "donations", "medical_costs", "other_deductions", "wealth", "wealth_abroad"):
             setattr(solo, key, getattr(h, key) / 2)
         singles += compute(solo, marginal=False)["total"]
     return {"married": round(married_total), "unmarried": round(singles),

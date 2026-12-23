@@ -60,19 +60,29 @@ def holdings_view(conn, profile_id: int) -> list[dict]:
 
 def net_worth(conn, profile_id: int) -> dict:
     groups: dict[str, float] = defaultdict(float)
+    items = []
+    files = {r["id"]: r["filename"] for r in
+             conn.execute("SELECT id, filename FROM documents WHERE profile_id = ?", (profile_id,))}
     labels = {"account": "Cash & accounts", "cash": "Cash & accounts", "3a": "Pillar 3a", "pk": "Pension fund",
-              "vested": "Pension fund", "property": "Property", "vehicle": "Vehicle", "debt": "Debts"}
+              "vested": "Pension fund", "property": "Property", "property_abroad": "Property", "vehicle": "Vehicle", "debt": "Debts"}
     for asset in db.rows(conn, "assets", profile_id):
         value = asset["value"] or 0
         if asset["kind"] == "debt":
             value = -abs(value)
-        groups[labels.get(asset["kind"], "Other")] += value
-    securities = sum(h["value_chf"] for h in holdings_view(conn, profile_id))
+        group = labels.get(asset["kind"], "Other")
+        groups[group] += value
+        items.append({"name": asset["name"] or group, "group": group, "value": round(value),
+                      "file": files.get(asset["document_id"])})
+    holdings = holdings_view(conn, profile_id)
+    securities = sum(h["value_chf"] for h in holdings)
     if securities:
         groups["Securities"] += securities
+        items.append({"name": f"{len(holdings)} positions, see Portfolio", "group": "Securities",
+                      "value": round(securities), "file": None})
     total = sum(groups.values())
     return {"total": round(total), "liquid": round(groups.get("Cash & accounts", 0) + groups.get("Securities", 0)),
-            "groups": {k: round(v) for k, v in groups.items() if v}}
+            "groups": {k: round(v) for k, v in groups.items() if v},
+            "items": sorted(items, key=lambda i: -abs(i["value"]))}
 
 
 def cashflow(conn, profile_id: int, months: int = 12) -> dict:
@@ -96,11 +106,14 @@ def cashflow(conn, profile_id: int, months: int = 12) -> dict:
     income = sum(m["income"] for m in series)
     expenses = sum(m["expenses"] for m in series)
     count = len(series) or 1
+    # Spending more than twice the income nearly always means the salary is paid elsewhere.
+    incomplete = bool(series) and expenses > 2 * income
     return {
         "months": series,
         "categories": {k: round(v) for k, v in sorted(by_category.items(), key=lambda x: -x[1])},
         "average_income": round(income / count), "average_expenses": round(expenses / count),
-        "savings_rate": round((income - expenses) / income, 3) if income else None,
+        "savings_rate": round((income - expenses) / income, 3) if income and not incomplete else None,
+        "income_incomplete": incomplete,
     }
 
 

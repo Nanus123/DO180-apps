@@ -122,6 +122,13 @@ assessments are held for review, because they repeat figures from your other doc
 Taxes are calculated by code from the parameters in `backend/app/tax/params.py`, never by the
 language model.
 
+### Property
+
+A purchase contract (Kaufvertrag) only yields the price, and waits for your review. Enter your own share,
+preferably the tax value from your tax return, and add the mortgage as a debt. Choose **Property abroad**
+for real estate outside Switzerland: it counts in your net worth and raises the wealth tax rate, but is not
+taxed itself. Rental income or imputed rent from abroad is not modelled.
+
 ## Privacy
 
 | What | Where it goes |
